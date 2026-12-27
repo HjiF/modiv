@@ -115,4 +115,55 @@ final class SecurityGateAndPerfTests: XCTestCase {
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
         XCTAssertLessThan(elapsedMs, 5.0, "DevOpsBroker 캐시 포트 조회 지연 초과: \(elapsedMs)ms")
     }
+
+    func testSecurityAuditHardeningInvariants() throws {
+        // 1. SSRF 우회 호스트(IPv6, IPv4-mapped, CGNAT, 숫자/16진수 IP, trailing dot) 전면 차단
+        let blockedHosts = [
+            "localhost", "localhost.", "[::1]", "::ffff:127.0.0.1", "fe80::1", "fc00::1",
+            "0.0.0.0", "0.1.2.3", "100.64.0.1", "169.254.169.254", "2130706433", "0x7f000001", "foo.internal"
+        ]
+        for host in blockedHosts {
+            XCTAssertTrue(ScriptSandbox.isPrivateOrReservedHost(host), "SSRF 차단 실패: \(host)")
+        }
+        XCTAssertFalse(ScriptSandbox.isPrivateOrReservedHost("api.github.com"))
+
+        // 2. LAN HTTP Content-Disposition CRLF 헤더 인젝션 및 상수시간 토큰 비교 검증
+        let injected = "report.pdf\"\r\nSet-Cookie: evil=1\nX-Test: a\\b"
+        let sanitized = NotchShelfBroker.sanitizeContentDispositionFilename(injected)
+        XCTAssertFalse(sanitized.contains("\r"))
+        XCTAssertFalse(sanitized.contains("\n"))
+        XCTAssertFalse(sanitized.contains("\""))
+        XCTAssertFalse(sanitized.contains("\\"))
+        XCTAssertTrue(NotchShelfBroker.constantTimeEquals("abc123def456", "abc123def456"))
+        XCTAssertFalse(NotchShelfBroker.constantTimeEquals("abc123def456", "abc123def457"))
+
+        // 3. Zip-Slip 역슬래시 및 심볼릭 링크 포함 ZIP 추출 차단 검증
+        XCTAssertTrue(MediaArchiveBroker.containsUnsafeArchivePath(["..\\evil.txt"]))
+        XCTAssertTrue(MediaArchiveBroker.containsUnsafeArchivePath(["dir/file\0.txt"]))
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("modiv-sec-zip-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        let symSrc = tmp.appendingPathComponent("escape_link")
+        try FileManager.default.createSymbolicLink(atPath: symSrc.path, withDestinationPath: "/etc/hosts")
+        let zipURL = tmp.appendingPathComponent("symlink_attack.zip")
+        let zipProc = Process()
+        zipProc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zipProc.currentDirectoryURL = tmp
+        zipProc.arguments = ["-y", "-q", zipURL.path, "escape_link"]
+        try zipProc.run()
+        zipProc.waitUntilExit()
+        XCTAssertEqual(zipProc.terminationStatus, 0)
+        XCTAssertTrue(MediaArchiveBroker.shared.containsSymlinkEntries(archiveURL: zipURL))
+        let extractOut = tmp.appendingPathComponent("out", isDirectory: true)
+        XCTAssertFalse(MediaArchiveBroker.shared.safeExtractZip(archiveURL: zipURL, destinationDir: extractOut))
+
+        // 4. CleanerAuditBroker 제어문자(\n) 경로 주입 차단 검증
+        let cleanerRes = CleanerAuditBroker.shared.uninstallAppCompletely(
+            bundleID: "com.example.fake",
+            paths: ["/Applications/Fake.app\nrm -rf /"]
+        )
+        let blockedList = cleanerRes["blocked"] as? [String] ?? []
+        XCTAssertEqual(blockedList.count, 1)
+    }
 }

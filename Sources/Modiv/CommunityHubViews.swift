@@ -297,12 +297,44 @@ struct StoreStarSupportBanner: View {
     }
 }
 
-/// 사이드바 하단 [지원] 전용 시트 — 피드백·신규모듈 신청·이메일·GitHub Star 응원을 2x2 그리드로 정돈한다.
+/// 사이드바 하단 [지원] 전용 시트 — 2x2 지원 허브 및 유형별 가이드 템플릿 작성기(기준 앱·모듈·본문 자동 프리필).
 struct ModivSupportSheet: View {
     @ObservedObject var appState: ModivAppState
     let onDismiss: () -> Void
 
+    @State private var activeComposerKind: ModivFeedbackKind?
+    @State private var selectedModuleID: String = "_host"
+    @State private var draftTitle: String = ""
+    @State private var referenceAppName: String = ""
+    @State private var referenceAppURL: String = ""
+    @State private var draftBody: String = ""
+
+    private var isKo: Bool { appState.lang == .ko }
+
+    private var modulePickerOptions: [(id: String, name: String)] {
+        let hostLabel = isKo ? "Modiv 허브 · 대시보드 · 스토어 · 코어 엔진" : "Modiv Hub / Dashboard / Store / Core Engine"
+        var list: [(id: String, name: String)] = [("_host", hostLabel)]
+        for manifest in FlagshipCatalog.all {
+            let meta = L10n.localizedModuleMeta(id: manifest.id, lang: appState.lang, fallback: manifest)
+            list.append((manifest.id, "\(meta.name) (\(manifest.id))"))
+        }
+        return list
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let kind = activeComposerKind {
+                composerView(for: kind)
+            } else {
+                overviewView
+            }
+        }
+        .padding(20)
+        .frame(width: activeComposerKind == nil ? 540 : 620)
+        .background(M.canvas)
+    }
+
+    private var overviewView: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Glyph("lifepreserver.fill", 15)
@@ -336,7 +368,7 @@ struct ModivSupportSheet: View {
                     title: appState.t("store.request_module"),
                     subtitle: appState.t("support.new_module_sub")
                 ) {
-                    appState.openFeedback(kind: .newModuleRequest)
+                    openComposer(for: .newModuleRequest)
                 }
 
                 supportActionCard(
@@ -345,7 +377,7 @@ struct ModivSupportSheet: View {
                     title: appState.t("community.report_bug"),
                     subtitle: appState.t("support.bug_sub")
                 ) {
-                    appState.openFeedback(kind: .bugReport)
+                    openComposer(for: .bugReport)
                 }
 
                 supportActionCard(
@@ -354,7 +386,7 @@ struct ModivSupportSheet: View {
                     title: appState.t("community.feature_request"),
                     subtitle: appState.t("support.feature_sub")
                 ) {
-                    appState.openFeedback(kind: .featureRequest)
+                    openComposer(for: .featureRequest)
                 }
 
                 supportActionCard(
@@ -363,7 +395,7 @@ struct ModivSupportSheet: View {
                     title: appState.t("community.email_support"),
                     subtitle: appState.t("support.email_sub")
                 ) {
-                    NSWorkspace.shared.open(ModivFeedbackRouter.supportMailURL(subject: "Modiv Feedback"))
+                    NSWorkspace.shared.open(ModivFeedbackRouter.supportMailURL(subject: "Modiv Feedback", isKorean: isKo))
                 }
             }
 
@@ -407,9 +439,236 @@ struct ModivSupportSheet: View {
             .padding(13)
             .background(M.over, in: M.shape(14))
         }
-        .padding(20)
-        .frame(width: 540)
-        .background(M.canvas)
+    }
+
+    private func composerView(for kind: ModivFeedbackKind) -> some View {
+        let meta = composerMeta(for: kind)
+        let needsReference = (kind == .newModuleRequest || kind == .featureRequest)
+        let needsModulePicker = (kind == .bugReport || kind == .featureRequest)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Tool("chevron.left", isKo ? "뒤로" : "Back", side: 28) {
+                    activeComposerKind = nil
+                }
+                Glyph(meta.icon, 14)
+                    .foregroundStyle(meta.tint)
+                    .frame(width: 32, height: 32)
+                    .background(meta.tint.opacity(0.14), in: M.shape(9))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(meta.title)
+                        .font(.system(size: 15.5, weight: .bold))
+                        .foregroundStyle(M.ink)
+                    Text(meta.guide)
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(M.sub)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Tool("xmark", appState.t("common.close"), side: 28) {
+                    onDismiss()
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                if needsModulePicker {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(isKo ? "대상 모듈" : "Target Module")
+                            .font(M.Fonts.caption)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(M.sub)
+                        Picker("", selection: $selectedModuleID) {
+                            ForEach(modulePickerOptions, id: \.id) { opt in
+                                Text(opt.name).tag(opt.id)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(isKo ? "제목" : "Title")
+                        .font(M.Fonts.caption)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(M.sub)
+                    TextField(meta.titlePlaceholder, text: $draftTitle)
+                        .textFieldStyle(.plain)
+                        .font(M.Fonts.label)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(M.over, in: M.shape(9))
+                }
+
+                if needsReference {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(
+                                kind == .newModuleRequest
+                                    ? (isKo ? "기준 실제 맥 앱 (필수 권장)" : "Reference macOS App")
+                                    : (isKo ? "기준이 되는 실제 앱 (있으면 구현 정확도 2배)" : "Reference macOS App (Optional)")
+                            )
+                                .font(M.Fonts.caption)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(M.sub)
+                            TextField(
+                                isKo ? "예: Rectangle Pro, BetterDisplay, CleanShot X" : "e.g. Rectangle Pro, BetterDisplay, CleanShot X",
+                                text: $referenceAppName
+                            )
+                                .textFieldStyle(.plain)
+                                .font(M.Fonts.label)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .background(M.over, in: M.shape(9))
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(isKo ? "기준 앱 공식 링크 / GitHub URL" : "Reference App URL")
+                                .font(M.Fonts.caption)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(M.sub)
+                            TextField("https://...", text: $referenceAppURL)
+                                .textFieldStyle(.plain)
+                                .font(M.Fonts.label)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .background(M.over, in: M.shape(9))
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(isKo ? "상세 작성 (유형별 기본 템플릿)" : "Details (Guided Template)")
+                            .font(M.Fonts.caption)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(M.sub)
+                        Spacer()
+                        Button(isKo ? "템플릿 초기화" : "Reset Template") {
+                            draftBody = ModivFeedbackRouter.defaultTemplate(kind: kind, isKorean: isKo)
+                        }
+                        .buttonStyle(.plain)
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(M.accent)
+                    }
+                    TextEditor(text: $draftBody)
+                        .font(M.Fonts.mono(12))
+                        .scrollContentBackground(.hidden)
+                        .padding(8)
+                        .frame(height: 190)
+                        .background(M.over, in: M.shape(10))
+                }
+            }
+            .padding(14)
+            .background(M.card, in: M.shape(14))
+
+            HStack(spacing: 8) {
+                StatusPill(
+                    label: "v\(ModivCommunityConfig.currentAppVersion) · \(ModivCommunityConfig.macOSVersionString)",
+                    icon: "checkmark.circle.fill",
+                    tone: .neutral
+                )
+                Spacer()
+                Action("doc.on.doc", isKo ? "템플릿 복사" : "Copy Markdown", kind: .soft) {
+                    let md = buildCopyableMarkdown(for: kind)
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(md, forType: .string)
+                    appState.showToast(isKo ? "작성된 템플릿을 클립보드에 복사했습니다" : "Copied template to clipboard")
+                }
+                Primary(
+                    title: isKo ? "GitHub에 바로 접수" : "Submit on GitHub",
+                    icon: "arrow.up.right"
+                ) {
+                    submitComposer(for: kind)
+                }
+            }
+        }
+    }
+
+    private func openComposer(for kind: ModivFeedbackKind) {
+        let active = appState.activePluginID
+        if !active.isEmpty, FlagshipCatalog.all.contains(where: { $0.id == active }) {
+            selectedModuleID = active
+        } else {
+            selectedModuleID = "_host"
+        }
+        draftTitle = ""
+        referenceAppName = ""
+        referenceAppURL = ""
+        draftBody = ModivFeedbackRouter.defaultTemplate(kind: kind, isKorean: isKo)
+        activeComposerKind = kind
+    }
+
+    private func submitComposer(for kind: ModivFeedbackKind) {
+        let modID: String? = (kind == .newModuleRequest || selectedModuleID == "_host") ? nil : selectedModuleID
+        let modName: String? = {
+            guard kind != .newModuleRequest else { return nil }
+            if selectedModuleID == "_host" {
+                return isKo ? "Modiv 허브" : "Modiv Hub"
+            }
+            if let m = FlagshipCatalog.all.first(where: { $0.id == selectedModuleID }) {
+                return L10n.localizedModuleMeta(id: m.id, lang: appState.lang, fallback: m).name
+            }
+            return selectedModuleID
+        }()
+        let modVersion: String? = modID.flatMap { id in FlagshipCatalog.all.first(where: { $0.id == id })?.version }
+
+        appState.openFeedback(
+            kind: kind,
+            moduleID: modID,
+            moduleName: modName,
+            moduleVersion: modVersion,
+            prefillTitle: draftTitle,
+            referenceApp: referenceAppName,
+            referenceURL: referenceAppURL,
+            bodyText: draftBody
+        )
+        onDismiss()
+    }
+
+    private func buildCopyableMarkdown(for kind: ModivFeedbackKind) -> String {
+        var lines: [String] = []
+        if !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.append("# \(draftTitle)")
+        }
+        if kind != .newModuleRequest {
+            let opt = modulePickerOptions.first(where: { $0.id == selectedModuleID })?.name ?? selectedModuleID
+            lines.append("- Module: \(opt)")
+        }
+        if !referenceAppName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let ref = [referenceAppName, referenceAppURL].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: " — ")
+            lines.append("- Reference App: \(ref)")
+        }
+        lines.append("- Environment: Modiv v\(ModivCommunityConfig.currentAppVersion) · \(ModivCommunityConfig.macOSVersionString) · \(ModivCommunityConfig.hardwareArchString)")
+        lines.append("")
+        lines.append(draftBody)
+        return lines.joined(separator: "\n")
+    }
+
+    private func composerMeta(for kind: ModivFeedbackKind) -> (icon: String, tint: Color, title: String, guide: String, titlePlaceholder: String) {
+        switch kind {
+        case .newModuleRequest:
+            return (
+                "plus.app.fill", M.accent,
+                appState.t("store.request_module"),
+                isKo ? "기준 맥 앱과 핵심 기능을 적으면 공식 스토어 네이티브 개발 우선순위에 반영됩니다." : "Share the reference macOS app and core features for the official store.",
+                isKo ? "예: Bartender 대체 메뉴바 정리 모듈 신청" : "e.g. Native replacement for Bartender"
+            )
+        case .bugReport:
+            return (
+                "ant.fill", FlagshipPalette.rose,
+                appState.t("community.report_bug"),
+                isKo ? "기대한 동작·실제 문제·재현 순서를 적으면 원인을 빠르게 재현해 수정합니다." : "Include expected vs actual behavior and steps to reproduce.",
+                isKo ? "예: 보조 모니터 절전 복귀 시 밝기가 20%로 초기화됨" : "e.g. External monitor resets brightness to 20% after wake"
+            )
+        case .featureRequest:
+            return (
+                "lightbulb.fill", FlagshipPalette.indigo,
+                appState.t("community.feature_request"),
+                isKo ? "기준이 되는 실제 앱과 원하는 동작을 적어 주시면 더 정확하게 구현할 수 있습니다." : "Include a reference app if one exists so we can match or exceed its UX.",
+                isKo ? "예: 창 가장자리 드래그 스냅에 240ms 딜레이 옵션 추가" : "e.g. Add 240ms dwell delay for drag-to-edge window snap"
+            )
+        }
     }
 
     private func supportActionCard(

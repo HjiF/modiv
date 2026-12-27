@@ -60,11 +60,38 @@ final class CommunityHubTests: XCTestCase {
         XCTAssertTrue((params["environment"] ?? "").contains("macOS"))
         XCTAssertTrue((params["environment"] ?? "").contains("1.4 MB"))
 
-        let reqURL = ModivFeedbackRouter.issueURL(kind: .newModuleRequest)
+        let reqURL = ModivFeedbackRouter.issueURL(
+            kind: .newModuleRequest,
+            prefillTitle: "Bartender 대체 메뉴바 정리",
+            referenceApp: "Bartender",
+            referenceURL: "https://www.macbartender.com"
+        )
         let reqComps = URLComponents(url: reqURL, resolvingAgainstBaseURL: false)
         let reqParams = Dictionary(uniqueKeysWithValues: (reqComps?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         XCTAssertEqual(reqParams["template"], "module-request.yml")
-        XCTAssertEqual(reqParams["labels"], "new-module-request")
+        XCTAssertEqual(reqParams["labels"], "new-module-request,triage")
+        XCTAssertEqual(reqParams["target_apps"], "Bartender")
+        XCTAssertEqual(reqParams["reference_url"], "https://www.macbartender.com")
+        XCTAssertTrue((reqParams["core_features"] ?? "").contains("[필수 핵심 기능]"))
+
+        let featURL = ModivFeedbackRouter.issueURL(
+            kind: .featureRequest,
+            moduleID: "modiv.window",
+            moduleName: "Window Studio",
+            referenceApp: "Rectangle Pro",
+            referenceURL: "https://rectangleapp.com/pro"
+        )
+        let featComps = URLComponents(url: featURL, resolvingAgainstBaseURL: false)
+        let featParams = Dictionary(uniqueKeysWithValues: (featComps?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(featParams["template"], "feature-request.yml")
+        XCTAssertTrue((featParams["reference_app"] ?? "").contains("Rectangle Pro"))
+        XCTAssertTrue((featParams["proposal"] ?? "").contains("[원하는 동작 방식"))
+
+        let mailURL = ModivFeedbackRouter.supportMailURL(subject: "Feedback", isKorean: true)
+        let mailComps = URLComponents(url: mailURL, resolvingAgainstBaseURL: false)
+        let mailParams = Dictionary(uniqueKeysWithValues: (mailComps?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertTrue((mailParams["body"] ?? "").contains("[실행 환경]"))
+        XCTAssertTrue((mailParams["body"] ?? "").contains("[기준이 되는 실제 앱"))
     }
 
     func testAnnouncementsCatalogJSONDecodesCleanlyAndJitterBounded() throws {

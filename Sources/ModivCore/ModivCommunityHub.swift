@@ -277,21 +277,105 @@ public enum ModivFeedbackKind: String, CaseIterable, Identifiable, Sendable {
     public var defaultLabels: String {
         switch self {
         case .bugReport: return "bug,triage"
-        case .featureRequest: return "enhancement"
-        case .newModuleRequest: return "new-module-request"
+        case .featureRequest: return "enhancement,triage"
+        case .newModuleRequest: return "new-module-request,triage"
         }
     }
 }
 
 public enum ModivFeedbackRouter {
-    /// 앱/모듈 메타데이터와 환경 정보(macOS·칩셋·Modiv 버전·모듈 ID)가 자동 입력된 GitHub Issue Form URL을 생성한다.
+    /// 각 피드백 유형(신규 모듈 신청·기능 요청·버그 신고)에 맞춘 구조화 기본 템플릿을 반환한다.
+    public static func defaultTemplate(kind: ModivFeedbackKind, isKorean: Bool = true) -> String {
+        switch (kind, isKorean) {
+        case (.newModuleRequest, true):
+            return """
+            [필수 핵심 기능]
+            1. 
+            2. 
+            3. 
+
+            [기준 앱에서 꼭 유지할 UX 디테일]
+            - 
+
+            [기준 앱의 불편한 점 (메모리·유료 구독·잔여물 등)]
+            - 
+            """
+        case (.newModuleRequest, false):
+            return """
+            [Essential Core Features]
+            1. 
+            2. 
+            3. 
+
+            [Best UX Details to Preserve from Reference App]
+            - 
+
+            [Pain Points to Eliminate (RAM, Subscription, Residue)]
+            - 
+            """
+        case (.featureRequest, true):
+            return """
+            [현재 불편한 점 / 필요한 상황]
+            - 
+
+            [원하는 동작 방식 · 옵션 · 단축키]
+            - 
+
+            [기대 결과]
+            - 
+            """
+        case (.featureRequest, false):
+            return """
+            [Current Pain Point / Use Case]
+            - 
+
+            [Desired Behavior / Settings / Shortcut]
+            - 
+
+            [Expected Outcome]
+            - 
+            """
+        case (.bugReport, true):
+            return """
+            [기대한 동작]
+            - 
+
+            [실제 발생한 문제]
+            - 
+
+            [재현 순서]
+            1. 
+            2. 
+            3. 
+            """
+        case (.bugReport, false):
+            return """
+            [Expected Behavior]
+            - 
+
+            [Actual Behavior]
+            - 
+
+            [Steps to Reproduce]
+            1. 
+            2. 
+            3. 
+            """
+        }
+    }
+
+    /// 앱/모듈 메타데이터·기준 앱·구조화 템플릿이 자동 입력된 GitHub Issue Form URL을 생성한다.
     public static func issueURL(
         kind: ModivFeedbackKind,
         moduleID: String? = nil,
         moduleName: String? = nil,
         moduleVersion: String? = nil,
         memoryMB: Double? = nil,
-        prefillTitle: String? = nil
+        prefillTitle: String? = nil,
+        referenceApp: String? = nil,
+        referenceURL: String? = nil,
+        bodyText: String? = nil,
+        isKorean: Bool = true
     ) -> URL {
         var components = URLComponents(string: "https://github.com/\(ModivCommunityConfig.githubOwner)/\(ModivCommunityConfig.githubRepo)/issues/new")!
         var items: [URLQueryItem] = [
@@ -299,8 +383,16 @@ public enum ModivFeedbackRouter {
             URLQueryItem(name: "labels", value: kind.defaultLabels)
         ]
 
-        if let title = prefillTitle, !title.isEmpty {
-            items.append(URLQueryItem(name: "title", value: title))
+        if let title = prefillTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            let prefix: String = {
+                switch kind {
+                case .bugReport: return "[Bug] "
+                case .featureRequest: return "[Feature] "
+                case .newModuleRequest: return "[Module Request] "
+                }
+            }()
+            let finalTitle = title.hasPrefix("[") ? title : "\(prefix)\(title)"
+            items.append(URLQueryItem(name: "title", value: finalTitle))
         } else if let moduleName, !moduleName.isEmpty {
             let prefix = (kind == .bugReport) ? "[Bug] \(moduleName): " : "[Feature] \(moduleName): "
             items.append(URLQueryItem(name: "title", value: prefix))
@@ -311,6 +403,36 @@ public enum ModivFeedbackRouter {
                 .compactMap { $0 }
                 .joined(separator: " ")
             items.append(URLQueryItem(name: "module", value: modText))
+        } else if let moduleName, !moduleName.isEmpty {
+            items.append(URLQueryItem(name: "module", value: moduleName))
+        }
+
+        let cleanRefApp = referenceApp?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleanRefURL = referenceURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedBody = (bodyText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? bodyText!.trimmingCharacters(in: .whitespacesAndNewlines)
+            : defaultTemplate(kind: kind, isKorean: isKorean)
+
+        switch kind {
+        case .newModuleRequest:
+            if !cleanRefApp.isEmpty {
+                items.append(URLQueryItem(name: "target_apps", value: cleanRefApp))
+            }
+            if !cleanRefURL.isEmpty {
+                items.append(URLQueryItem(name: "reference_url", value: cleanRefURL))
+            }
+            items.append(URLQueryItem(name: "core_features", value: resolvedBody))
+        case .featureRequest:
+            let combinedRef = [cleanRefApp, cleanRefURL.isEmpty ? nil : "(\(cleanRefURL))"]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            if !combinedRef.isEmpty {
+                items.append(URLQueryItem(name: "reference_app", value: combinedRef))
+            }
+            items.append(URLQueryItem(name: "proposal", value: resolvedBody))
+        case .bugReport:
+            items.append(URLQueryItem(name: "description", value: resolvedBody))
         }
 
         let envLine: String = {
@@ -330,11 +452,42 @@ public enum ModivFeedbackRouter {
         return components.url ?? ModivCommunityConfig.repoWebURL
     }
 
-    public static func supportMailURL(subject: String) -> URL {
+    public static func supportMailURL(subject: String, isKorean: Bool = true) -> URL {
+        let env = "Modiv v\(ModivCommunityConfig.currentAppVersion) · \(ModivCommunityConfig.macOSVersionString) · \(ModivCommunityConfig.hardwareArchString)"
+        let body = isKorean
+            ? """
+              [실행 환경]
+              \(env)
+
+              [문의 유형] (버그 / 기능 요청 / 신규 모듈 / 기타)
+              - 
+
+              [기준이 되는 실제 앱 (해당 시)]
+              - 앱 이름 / 링크: 
+
+              [상세 내용]
+              - 
+              """
+            : """
+              [Environment]
+              \(env)
+
+              [Topic] (Bug / Feature Request / New Module / Other)
+              - 
+
+              [Reference App (if applicable)]
+              - App Name / URL: 
+
+              [Details]
+              - 
+              """
         var c = URLComponents()
         c.scheme = "mailto"
         c.path = ModivCommunityConfig.supportEmail
-        c.queryItems = [URLQueryItem(name: "subject", value: "[Modiv] \(subject)")]
+        c.queryItems = [
+            URLQueryItem(name: "subject", value: "[Modiv] \(subject)"),
+            URLQueryItem(name: "body", value: body)
+        ]
         return c.url ?? URL(string: "mailto:\(ModivCommunityConfig.supportEmail)")!
     }
 }
@@ -533,10 +686,13 @@ public final class ModivCommunityClient: @unchecked Sendable {
         }
     }
 
-    /// 릴리스 에셋(.dmg/.zip)을 임시 경로로 내려받고, .sha256 파일이 있으면 무결성까지 검증한다.
+    /// 릴리스 에셋(.dmg/.zip)을 임시 경로로 내려받고, HTTPS 강제·경로 탈출 차단·SHA-256 무결성(fail-closed)을 검증한다.
     public func downloadReleaseAsset(_ release: ModivAppReleaseInfo) async throws -> (localURL: URL, sha256Verified: Bool) {
         guard let downloadURL = release.downloadURL else {
             throw NSError(domain: "ModivUpdater", code: 404, userInfo: [NSLocalizedDescriptionKey: "Downloadable DMG/ZIP asset not attached to release."])
+        }
+        guard downloadURL.scheme?.lowercased() == "https" else {
+            throw NSError(domain: "ModivUpdater", code: 403, userInfo: [NSLocalizedDescriptionKey: "Blocked non-HTTPS update download URL."])
         }
         var req = URLRequest(url: downloadURL)
         req.setValue("Modiv/\(ModivCommunityConfig.currentAppVersion)", forHTTPHeaderField: "User-Agent")
@@ -546,19 +702,33 @@ public final class ModivCommunityClient: @unchecked Sendable {
         }
 
         let fm = FileManager.default
-        let destDir = fm.temporaryDirectory.appendingPathComponent("ModivUpdate-\(release.version)", isDirectory: true)
-        try? fm.createDirectory(at: destDir, withIntermediateDirectories: true)
-        let filename = release.assetName ?? "Modiv-\(release.version).dmg"
-        let destURL = destDir.appendingPathComponent(filename)
+        let safeVersion = release.version.replacingOccurrences(of: "[^0-9A-Za-z._-]", with: "_", options: .regularExpression)
+        let destDir = fm.temporaryDirectory.appendingPathComponent("ModivUpdate-\(safeVersion)-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+        // 경로 탈출(../) 방지를 위해 반드시 lastPathComponent만 사용
+        let rawName = release.assetName ?? "Modiv-\(safeVersion).dmg"
+        let safeFilename = URL(fileURLWithPath: rawName).lastPathComponent
+        guard !safeFilename.isEmpty, safeFilename != ".", safeFilename != ".." else {
+            throw NSError(domain: "ModivUpdater", code: 400, userInfo: [NSLocalizedDescriptionKey: "Invalid update asset filename."])
+        }
+        let destURL = destDir.appendingPathComponent(safeFilename)
         try? fm.removeItem(at: destURL)
         try fm.moveItem(at: tmpURL, to: destURL)
 
         var verified = false
-        if let shaURL = release.sha256URL,
-           let (shaData, shaResp) = try? await session.data(from: shaURL),
-           let shaHTTP = shaResp as? HTTPURLResponse,
-           (200...299).contains(shaHTTP.statusCode),
-           let shaText = String(data: shaData, encoding: .utf8) {
+        if let shaURL = release.sha256URL {
+            guard shaURL.scheme?.lowercased() == "https" else {
+                try? fm.removeItem(at: destURL)
+                throw NSError(domain: "ModivUpdater", code: 403, userInfo: [NSLocalizedDescriptionKey: "Blocked non-HTTPS SHA-256 checksum URL."])
+            }
+            // .sha256 에셋이 선언된 경우 조회 실패·불일치 모두 fail-closed 차단
+            let (shaData, shaResp) = try await session.data(from: shaURL)
+            guard let shaHTTP = shaResp as? HTTPURLResponse,
+                  (200...299).contains(shaHTTP.statusCode),
+                  let shaText = String(data: shaData, encoding: .utf8) else {
+                try? fm.removeItem(at: destURL)
+                throw NSError(domain: "ModivUpdater", code: 422, userInfo: [NSLocalizedDescriptionKey: "Failed fetching advertised SHA-256 checksum."])
+            }
             let fileData = try Data(contentsOf: destURL)
             let actualHash = MarketplaceClient.sha256Hex(of: fileData).lowercased()
             if shaText.lowercased().contains(actualHash) {

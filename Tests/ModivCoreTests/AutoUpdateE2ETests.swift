@@ -213,6 +213,51 @@ final class AutoUpdateE2ETests: XCTestCase {
         } catch let err as NSError {
             XCTAssertEqual(err.code, 422)
         }
+
+        // 3) 다운그레이드 공격 차단 (v1.0.0 설치 상태에서 v0.9.0 ZIP 교체 시도 -> .downgradeBlocked)
+        let oldStage = buildDir.appendingPathComponent("old-stage", isDirectory: true)
+        try FileManager.default.createDirectory(at: oldStage, withIntermediateDirectories: true)
+        let oldApp = oldStage.appendingPathComponent("Modiv.app", isDirectory: true)
+        try createSignedTestApp(at: oldApp, bundleID: "app.ezbuilder.modiv.test", version: "0.9.0")
+        let oldZip = buildDir.appendingPathComponent("Modiv-0.9.0.zip")
+        let oldZipProc = runProcess("/usr/bin/ditto", ["-ck", "--keepParent", oldApp.path, oldZip.path])
+        XCTAssertEqual(oldZipProc.exitCode, 0)
+
+        XCTAssertThrowsError(
+            try ModivAppSelfUpdater.applyDownloadedArchive(
+                oldZip,
+                replacing: installedApp,
+                expectedBundleID: "app.ezbuilder.modiv.test",
+                expectedTeamID: nil
+            )
+        ) { err in
+            guard case ModivSelfUpdateError.downgradeBlocked(let cur, let inc) = err else {
+                XCTFail("Expected downgradeBlocked, got: \(err)")
+                return
+            }
+            XCTAssertEqual(cur, "1.0.0")
+            XCTAssertEqual(inc, "0.9.0")
+        }
+
+        // 4) 비-HTTPS 업데이트 URL 차단 검증
+        let httpRelease = ModivAppReleaseInfo(
+            version: "1.0.2",
+            tagName: "v1.0.2",
+            title: "HTTP",
+            releaseNotes: "",
+            publishedAt: "",
+            htmlURL: URL(string: "https://example.local/r")!,
+            downloadURL: URL(string: "http://example.local/Modiv-1.0.2.dmg")!,
+            assetName: "../../evil.dmg",
+            assetSizeBytes: 10,
+            sha256URL: nil
+        )
+        do {
+            _ = try await client.downloadReleaseAsset(httpRelease)
+            XCTFail("비-HTTPS 다운로드 URL이 차단되어야 합니다")
+        } catch let err as NSError {
+            XCTAssertEqual(err.code, 403)
+        }
     }
 
     // MARK: - 2. Module Version Upgrade E2E (Remote + Flagship + Post-Update Logic + State/KV/Paused + Restart)

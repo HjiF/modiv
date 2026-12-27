@@ -35,6 +35,15 @@ public struct DisplayFlagshipModule: FlagshipStudioModule {
         DisplayDDCAdapter.shared.refreshAVServices()
         // 백그라운드에서 외장 모니터 실제 하드웨어 밝기·명암·음량·입력소스를 즉시 읽어 동기화
         DisplayBroker.shared.probeAllExternalDisplaysAsync(includeFineTuning: false)
+        // 전원 재투입·절전 복귀 시 DDC 밝기 자동 복원 엔진 시작/핫리로드 (코어 데몬 24/7 무중단 동작)
+        let restoreConfig = Self.loadAutoRestoreConfig(from: host.vault)
+        let vaultRef = host.vault
+        DisplayBrightnessRestoreEngine.shared.start(
+            config: restoreConfig,
+            onPersist: { updated in
+                Self.saveAutoRestoreConfig(updated, to: vaultRef)
+            }
+        )
         // 설치 즉시 앱에 안 들어가도 외장 모니터 밝기/볼륨 키 라우팅 자동 활성화 (명시적으로 끈 경우만 제외)
         let keyRouting = (try? host.vault.getKV(pluginID: Self.pluginID, key: "keyboard_routing_enabled")) != "false"
         let syncB = (try? host.vault.getKV(pluginID: Self.pluginID, key: "sync_brightness")) == "true"
@@ -49,8 +58,24 @@ public struct DisplayFlagshipModule: FlagshipStudioModule {
     }
 
     public func suspend() {
+        DisplayBrightnessRestoreEngine.shared.stop()
         DisplayBroker.shared.disableMediaKeyRouting()
         DisplayBroker.shared.stopReconfigurationObserver()
+    }
+
+    nonisolated static func loadAutoRestoreConfig(from vault: VaultStorage) -> DisplayAutoRestoreConfig {
+        guard let raw = try? vault.getKV(pluginID: FlagshipCatalog.displayID, key: "auto_restore_targets_json"),
+              let data = raw.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(DisplayAutoRestoreConfig.self, from: data) else {
+            return .defaultConfig
+        }
+        return decoded
+    }
+
+    nonisolated static func saveAutoRestoreConfig(_ config: DisplayAutoRestoreConfig, to vault: VaultStorage) {
+        guard let data = try? JSONEncoder().encode(config),
+              let str = String(data: data, encoding: .utf8) else { return }
+        try? vault.setKV(pluginID: FlagshipCatalog.displayID, key: "auto_restore_targets_json", value: str)
     }
 
     public func teardown() {
@@ -101,6 +126,7 @@ struct DisplayStudioView: View {
     @State private var activeColorPreset: UInt16?
     @State private var currentSnapshot: DDCHardwareSnapshot?
     @State private var isProbingHardware: Bool = false
+    @State private var probeGeneration: Int = 0
     @State private var isSyncingFromHardware: Bool = false
 
     @State private var colorProfiles: [ColorSyncProfileInfo] = []
@@ -117,6 +143,9 @@ struct DisplayStudioView: View {
     @State private var newProfileName: String = ""
     @State private var virtualDisplays: [VirtualDisplayRecord] = []
     @State private var virtualDisplaySupported: Bool = DisplayBroker.shared.isVirtualDisplaySupported()
+    @State private var autoRestoreConfig: DisplayAutoRestoreConfig = .defaultConfig
+    @State private var isRestoringNow: Bool = false
+    @State private var restoreNotificationToken: NSObjectProtocol?
 
     @State private var pendingBrightnessWork: DispatchWorkItem?
     @State private var pendingContrastWork: DispatchWorkItem?
@@ -190,6 +219,26 @@ struct DisplayStudioView: View {
                     probeAllExternalDisplays(includeFineTuning: false)
                 }
             }
+            if restoreNotificationToken == nil {
+                restoreNotificationToken = DistributedNotificationCenter.default().addObserver(
+                    forName: DisplayBrightnessRestoreEngine.restoredDistributedNotification,
+                    object: nil,
+                    queue: .main
+                ) { _ in
+                    Task { @MainActor in
+                        autoRestoreConfig = DisplayFlagshipModule.loadAutoRestoreConfig(from: host.vault)
+                        if let sel = selectedNode, !sel.isBuiltIn {
+                            probeSingleDisplay(sel.id, includeFineTuning: false)
+                        }
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            if let token = restoreNotificationToken {
+                DistributedNotificationCenter.default().removeObserver(token)
+                restoreNotificationToken = nil
+            }
         }
     }
 
@@ -203,16 +252,30 @@ struct DisplayStudioView: View {
             padding: 14,
             radius: 16,
             headerTrailing: {
-                if isProbingHardware {
-                    HStack(spacing: 5) {
-                        ProgressView().controlSize(.small)
-                        Text(isKo ? "실측 DDC 읽는 중" : "Reading DDC")
-                            .font(M.Fonts.caption)
-                            .foregroundStyle(M.sub)
+                ZStack(alignment: .trailing) {
+                    if isProbingHardware {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.72)
+                                .frame(width: 12, height: 12)
+                            Text(isKo ? "실측 DDC 읽는 중" : "Reading DDC")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(M.accent)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                        .background(M.accent.opacity(0.14), in: Capsule())
+                    } else if let sel = selectedNode, sel.hardwareSynced && !sel.isBuiltIn {
+                        StatusPill(label: isKo ? "실측 DDC 동기화됨" : "HW DDC Synced", icon: "checkmark.seal.fill", tone: .ok)
+                            .frame(height: 24)
+                    } else {
+                        Color.clear.frame(width: 1, height: 24)
                     }
-                } else if let sel = selectedNode, sel.hardwareSynced && !sel.isBuiltIn {
-                    StatusPill(label: isKo ? "실측 DDC 동기화됨" : "HW DDC Synced", icon: "checkmark.seal.fill", tone: .ok)
                 }
+                .frame(height: 24, alignment: .trailing)
+                .transaction { $0.animation = nil }
             }
         ) {
             if nodes.isEmpty {
@@ -316,6 +379,7 @@ struct DisplayStudioView: View {
                             .font(M.Fonts.metric)
                             .foregroundStyle(M.sub)
                     }
+                    .frame(height: 26)
                 }
             }
         }
@@ -406,12 +470,35 @@ struct DisplayStudioView: View {
                     .onChange(of: brightnessValue) { _, next in
                         guard !isSyncingFromHardware else { return }
                         let scalar = Float(next / 100.0)
+                        let pct = Int(next.rounded())
                         updateLocalBrightness(for: sel.id, level: scalar)
                         scheduleCoalescedDDCWrite(&pendingBrightnessWork) {
                             _ = DisplayBroker.shared.setBrightnessDetailed(scalar, for: sel.id, allowUltraLow: allowUltraLowDimming)
+                            if !sel.isBuiltIn {
+                                DisplayBrightnessRestoreEngine.shared.recordUserBrightness(
+                                    pct,
+                                    for: sel.id,
+                                    displayName: sel.name,
+                                    isBuiltIn: false
+                                )
+                                DispatchQueue.main.async {
+                                    syncAndPersistAutoRestoreConfig()
+                                }
+                            }
                             if syncBrightness {
                                 for other in nodes where other.id != sel.id {
                                     _ = DisplayBroker.shared.setBrightnessDetailed(scalar, for: other.id, allowUltraLow: allowUltraLowDimming)
+                                    if !other.isBuiltIn {
+                                        DisplayBrightnessRestoreEngine.shared.recordUserBrightness(
+                                            pct,
+                                            for: other.id,
+                                            displayName: other.name,
+                                            isBuiltIn: false
+                                        )
+                                    }
+                                }
+                                DispatchQueue.main.async {
+                                    syncAndPersistAutoRestoreConfig()
                                 }
                             }
                         }
@@ -447,6 +534,14 @@ struct DisplayStudioView: View {
                             let pct = Int(next.rounded())
                             scheduleCoalescedDDCWrite(&pendingContrastWork) {
                                 _ = DisplayBroker.shared.setContrast(pct, for: sel.id)
+                                DisplayBrightnessRestoreEngine.shared.recordUserPictureSettings(
+                                    for: sel.id,
+                                    displayName: sel.name,
+                                    contrast: pct
+                                )
+                                DispatchQueue.main.async {
+                                    syncAndPersistAutoRestoreConfig()
+                                }
                             }
                         }
 
@@ -485,6 +580,139 @@ struct DisplayStudioView: View {
                 }
 
                 if !sel.isBuiltIn {
+                    let displayKey = DisplayBrightnessRestoreEngine.persistentKey(for: sel.id, name: sel.name)
+                    let currentTarget = DisplayRestoreDecisionEngine.matchTarget(
+                        forKey: displayKey,
+                        name: sel.name,
+                        in: autoRestoreConfig.targets
+                    )
+                    DisplayAutoRestoreCard(
+                        selected: sel,
+                        config: autoRestoreConfig,
+                        target: currentTarget,
+                        currentSliderBrightness: Int(brightnessValue.rounded()),
+                        isRestoring: isRestoringNow,
+                        isKo: isKo,
+                        onToggleDisplayRestore: { enable in
+                            updateAutoRestoreConfig { cfg in
+                                if enable {
+                                    cfg.globalEnabled = true
+                                }
+                                if var existing = DisplayRestoreDecisionEngine.matchTarget(
+                                    forKey: displayKey,
+                                    name: sel.name,
+                                    in: cfg.targets
+                                ) {
+                                    existing.enabled = enable
+                                    cfg.targets[existing.displayKey] = existing
+                                } else if enable {
+                                    cfg.targets[displayKey] = DisplayAutoRestoreTarget(
+                                        displayKey: displayKey,
+                                        displayName: sel.name,
+                                        enabled: true,
+                                        targetBrightness: Int(brightnessValue.rounded()),
+                                        restorePictureSettings: false,
+                                        targetContrast: Int(contrastValue.rounded()),
+                                        targetColorPreset: activeColorPreset,
+                                        targetRedGain: Int(redGain.rounded()),
+                                        targetGreenGain: Int(greenGain.rounded()),
+                                        targetBlueGain: Int(blueGain.rounded())
+                                    )
+                                }
+                            }
+                            appState.showToast(
+                                enable
+                                    ? (isKo ? "\(sel.name) 전원·절전 복귀 시 밝기 자동 복원 켜짐 (목표 \(Int(brightnessValue.rounded()))%)" : "Auto-restore enabled for \(sel.name) (\(Int(brightnessValue.rounded()))%)")
+                                    : (isKo ? "\(sel.name) 밝기 자동 복원 꺼짐" : "Auto-restore disabled for \(sel.name)")
+                            )
+                        },
+                        onToggleWatchdog: { enable in
+                            updateAutoRestoreConfig { cfg in
+                                cfg.watchdogEnabled = enable
+                            }
+                        },
+                        onTogglePictureRestore: { enable in
+                            updateAutoRestoreConfig { cfg in
+                                if var existing = DisplayRestoreDecisionEngine.matchTarget(
+                                    forKey: displayKey,
+                                    name: sel.name,
+                                    in: cfg.targets
+                                ) {
+                                    existing.restorePictureSettings = enable
+                                    if enable {
+                                        existing.targetContrast = Int(contrastValue.rounded())
+                                        existing.targetColorPreset = activeColorPreset
+                                        existing.targetRedGain = Int(redGain.rounded())
+                                        existing.targetGreenGain = Int(greenGain.rounded())
+                                        existing.targetBlueGain = Int(blueGain.rounded())
+                                    }
+                                    cfg.targets[existing.displayKey] = existing
+                                }
+                            }
+                        },
+                        onSaveCurrentAsTarget: {
+                            let pct = Int(brightnessValue.rounded())
+                            updateAutoRestoreConfig { cfg in
+                                cfg.globalEnabled = true
+                                let prev = DisplayRestoreDecisionEngine.matchTarget(
+                                    forKey: displayKey,
+                                    name: sel.name,
+                                    in: cfg.targets
+                                )
+                                cfg.targets[displayKey] = DisplayAutoRestoreTarget(
+                                    displayKey: displayKey,
+                                    displayName: sel.name,
+                                    enabled: true,
+                                    targetBrightness: pct,
+                                    restorePictureSettings: prev?.restorePictureSettings ?? false,
+                                    targetContrast: Int(contrastValue.rounded()),
+                                    targetColorPreset: activeColorPreset,
+                                    targetRedGain: Int(redGain.rounded()),
+                                    targetGreenGain: Int(greenGain.rounded()),
+                                    targetBlueGain: Int(blueGain.rounded()),
+                                    lastRestoredAtEpoch: prev?.lastRestoredAtEpoch,
+                                    lastObservedBeforeRestore: prev?.lastObservedBeforeRestore,
+                                    lastRestoredValue: prev?.lastRestoredValue,
+                                    lastRestoreReason: prev?.lastRestoreReason
+                                )
+                            }
+                            appState.showToast(
+                                isKo ? "\(sel.name) 복원 목표를 \(pct)%로 저장했습니다." : "Saved \(pct)% as restore target for \(sel.name)."
+                            )
+                        },
+                        onRestoreNow: {
+                            isRestoringNow = true
+                            DisplayBrightnessRestoreEngine.shared.restoreNow(
+                                displayID: sel.id,
+                                reason: "manual",
+                                forceWrite: true
+                            ) { outcomes in
+                                DispatchQueue.main.async {
+                                    isRestoringNow = false
+                                    autoRestoreConfig = DisplayFlagshipModule.loadAutoRestoreConfig(from: host.vault)
+                                    if let first = outcomes.first {
+                                        if first.restored {
+                                            let beforeStr = first.observedBefore.map { "\($0)%" } ?? "?"
+                                            let afterStr = "\(first.verifiedAfter ?? first.targetBrightness)%"
+                                            appState.showToast(
+                                                isKo
+                                                    ? "\(first.displayName): \(beforeStr) → \(afterStr) 실측 복원 검증 완료"
+                                                    : "\(first.displayName): Verified restore \(beforeStr) → \(afterStr)"
+                                            )
+                                            probeSingleDisplay(sel.id, includeFineTuning: false)
+                                        } else {
+                                            appState.showToast(
+                                                isKo
+                                                    ? "\(first.displayName) DDC 응답 대기 중이거나 복원에 실패했습니다."
+                                                    : "Could not verify DDC restore for \(first.displayName)."
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    )
+
                     FlagshipSectionCard(
                         title: isKo ? "원클릭 입력 소스 전환 (DDC VCP 0x60 · KVM 대체)" : "One-Click Input Source Switch (DDC VCP 0x60)",
                         icon: "cable.connector",
@@ -539,6 +767,14 @@ struct DisplayStudioView: View {
                     let b = Int(blueGain.rounded())
                     scheduleCoalescedDDCWrite(&pendingRGBWork) {
                         _ = DisplayBroker.shared.setRGBGain(r: r, g: g, b: b, for: sel.id)
+                        DisplayBrightnessRestoreEngine.shared.recordUserPictureSettings(
+                            for: sel.id,
+                            displayName: sel.name,
+                            rgb: (r, g, b)
+                        )
+                        DispatchQueue.main.async {
+                            syncAndPersistAutoRestoreConfig()
+                        }
                     }
                 },
                 onSharpnessChange: { val in
@@ -551,7 +787,15 @@ struct DisplayStudioView: View {
                     activeColorPreset = preset.rawValue
                     DispatchQueue.global(qos: .userInitiated).async {
                         let ok = DisplayBroker.shared.setColorPreset(preset, for: sel.id)
+                        if ok {
+                            DisplayBrightnessRestoreEngine.shared.recordUserPictureSettings(
+                                for: sel.id,
+                                displayName: sel.name,
+                                colorPreset: preset.rawValue
+                            )
+                        }
                         DispatchQueue.main.async {
+                            if ok { syncAndPersistAutoRestoreConfig() }
                             appState.showToast(
                                 ok
                                     ? (isKo ? "색온도를 \(preset.label)(으)로 전환했습니다." : "Switched color preset to \(preset.label).")
@@ -870,9 +1114,12 @@ struct DisplayStudioView: View {
     // MARK: - Hardware Sync & Helpers
 
     private func probeAllExternalDisplays(includeFineTuning: Bool) {
+        probeGeneration += 1
+        let gen = probeGeneration
         isProbingHardware = true
         DisplayBroker.shared.probeAllExternalDisplaysAsync(includeFineTuning: includeFineTuning) { _ in
             DispatchQueue.main.async {
+                guard gen == probeGeneration else { return }
                 isProbingHardware = false
                 refreshDisplays()
             }
@@ -880,9 +1127,12 @@ struct DisplayStudioView: View {
     }
 
     private func probeSingleDisplay(_ displayID: CGDirectDisplayID, includeFineTuning: Bool) {
+        probeGeneration += 1
+        let gen = probeGeneration
         isProbingHardware = true
         DisplayBroker.shared.probeHardwareStateAsync(for: displayID, includeFineTuning: includeFineTuning) { _ in
             DispatchQueue.main.async {
+                guard gen == probeGeneration else { return }
                 isProbingHardware = false
                 refreshDisplays()
             }
@@ -1022,10 +1272,26 @@ struct DisplayStudioView: View {
         }
     }
 
+    private func syncAndPersistAutoRestoreConfig() {
+        let latest = DisplayBrightnessRestoreEngine.shared.currentConfig()
+        autoRestoreConfig = latest
+        DisplayFlagshipModule.saveAutoRestoreConfig(latest, to: host.vault)
+    }
+
+    private func updateAutoRestoreConfig(_ mutate: (inout DisplayAutoRestoreConfig) -> Void) {
+        var next = DisplayFlagshipModule.loadAutoRestoreConfig(from: host.vault)
+        mutate(&next)
+        autoRestoreConfig = next
+        DisplayFlagshipModule.saveAutoRestoreConfig(next, to: host.vault)
+        DisplayBrightnessRestoreEngine.shared.updateConfig({ cfg in cfg = next }, persist: false)
+    }
+
     private func loadPersistedState() {
         keyboardRoutingEnabled = (try? host.vault.getKV(pluginID: pluginID, key: "keyboard_routing_enabled")) != "false"
         syncBrightness = (try? host.vault.getKV(pluginID: pluginID, key: "sync_brightness")) == "true"
         routeDDCAudioKeys = (try? host.vault.getKV(pluginID: pluginID, key: "route_ddc_audio_keys")) != "false"
+        autoRestoreConfig = DisplayFlagshipModule.loadAutoRestoreConfig(from: host.vault)
+        DisplayBrightnessRestoreEngine.shared.updateConfig({ cfg in cfg = autoRestoreConfig }, persist: false)
         if let auto = try? host.vault.getKV(pluginID: pluginID, key: "auto_restore_profile") {
             autoRestoreProfile = auto != "false"
         }
@@ -1095,8 +1361,22 @@ struct DisplayPopoverCompactView: View {
                                     set: { val in
                                         let rounded = val.rounded()
                                         let scalar = Float(rounded / 100.0)
+                                        let pct = Int(rounded)
+                                        let vaultRef = host.vault
                                         DispatchQueue.global(qos: .userInteractive).async {
                                             _ = DisplayBroker.shared.setBrightnessDetailed(scalar, for: node.id, allowUltraLow: true)
+                                            if !node.isBuiltIn {
+                                                DisplayBrightnessRestoreEngine.shared.recordUserBrightness(
+                                                    pct,
+                                                    for: node.id,
+                                                    displayName: node.name,
+                                                    isBuiltIn: false
+                                                )
+                                                let latest = DisplayBrightnessRestoreEngine.shared.currentConfig()
+                                                DispatchQueue.main.async {
+                                                    DisplayFlagshipModule.saveAutoRestoreConfig(latest, to: vaultRef)
+                                                }
+                                            }
                                         }
                                         if let idx = nodes.firstIndex(where: { $0.id == node.id }) {
                                             let cur = nodes[idx]

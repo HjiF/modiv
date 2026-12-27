@@ -233,6 +233,27 @@ final class FlagshipWorkspaceInputTests: XCTestCase {
         XCTAssertEqual(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 1504, y: 66), screenFrame: screen, visibleFrame: visible), "bottom_right")
         XCTAssertNil(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 750, y: 500), screenFrame: screen, visibleFrame: visible))
 
+        // 1-b. 상단 제목표시줄 일반 이동(메뉴바 아래 12pt)은 오작동 최대화되지 않고, allowTopMaximize=false 시 상단 최대화 차단 검증
+        XCTAssertNil(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 750, y: 932), screenFrame: screen, visibleFrame: visible))
+        XCTAssertNil(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 750, y: 942), screenFrame: screen, visibleFrame: visible, allowTopMaximize: false))
+
+        // 1-c. 가장자리 머무름 딜레이(240ms) 상태기: 딜레이 전 놓으면 스냅 미발동, 딜레이 경과 후 무장, 이탈 시 즉시 해제
+        var dwell = DragEdgeDwellTracker()
+        XCTAssertFalse(dwell.update(candidatePreset: "maximize", candidateDisplayIndex: 0, now: 10.00, delaySeconds: 0.24))
+        XCTAssertNil(dwell.armedPreset)
+        XCTAssertFalse(dwell.update(candidatePreset: "maximize", candidateDisplayIndex: 0, now: 10.18, delaySeconds: 0.24))
+        XCTAssertNil(dwell.armedPreset)
+        XCTAssertTrue(dwell.update(candidatePreset: "maximize", candidateDisplayIndex: 0, now: 10.25, delaySeconds: 0.24))
+        XCTAssertEqual(dwell.armedPreset, "maximize")
+        XCTAssertTrue(dwell.update(candidatePreset: nil, candidateDisplayIndex: nil, now: 10.28, delaySeconds: 0.24))
+        XCTAssertNil(dwell.armedPreset)
+
+        // 설정 JSON 역호환 (신규 필드 없어도 기본 240ms + topEdgeMaximize=true 복원)
+        let legacyDwellJSON = #"{"dragToEdgeEnabled":true,"globalShortcutsEnabled":true,"unsnapOnDrag":true,"altTabEnabled":true,"loopRadialEnabled":true,"loopTriggerKey":"option","showGhostPreview":true,"liveThumbnailsEnabled":true,"extendedThirdsRing":false}"#
+        let decodedSettings = try JSONDecoder().decode(WindowSwitcherSettings.self, from: Data(legacyDwellJSON.utf8))
+        XCTAssertEqual(decodedSettings.dragSnapDelayMs, 240)
+        XCTAssertTrue(decodedSettings.topEdgeMaximizeEnabled)
+
         // 2. Rectangle 표준 17종 전역 단축키 매핑 검증
         let ctrlOpt: CGEventFlags = [.maskControl, .maskAlternate]
         let ctrlOptCmd: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]

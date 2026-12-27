@@ -24,7 +24,16 @@ struct DisplayQuickActionsBar: View {
                     onSetMain()
                 }
             } else {
-                StatusPill(label: isKo ? "주 디스플레이" : "Main Display", icon: "star.fill", tone: .accent)
+                HStack(spacing: 5) {
+                    Glyph("star.fill", 10.5)
+                    Text(isKo ? "주 디스플레이" : "Main Display")
+                        .font(M.Fonts.small)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(M.accent)
+                .padding(.horizontal, 11)
+                .frame(height: 28)
+                .background(M.accent.opacity(0.14), in: M.shape(9))
             }
 
             if node.supportsHDR {
@@ -37,7 +46,8 @@ struct DisplayQuickActionsBar: View {
                 }
             }
 
-            if !node.isBuiltIn && (snapshot?.audioMuteSupported ?? false) {
+            if !node.isBuiltIn && node.supportsDDC {
+                let muteSupported = snapshot?.audioMuteSupported ?? true
                 Action(
                     isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                     isMuted ? (isKo ? "음소거됨" : "Muted") : (isKo ? "스피커 음소거" : "Mute"),
@@ -45,9 +55,9 @@ struct DisplayQuickActionsBar: View {
                 ) {
                     onToggleMute(!isMuted)
                 }
-            }
+                .disabled(!muteSupported)
+                .opacity(muteSupported ? 1.0 : 0.45)
 
-            if !node.isBuiltIn && node.supportsDDC {
                 Action("moon.zzz.fill", isKo ? "모니터 대기" : "Standby", kind: .soft) {
                     onStandby()
                 }
@@ -64,13 +74,16 @@ struct DisplayQuickActionsBar: View {
             if !node.isBuiltIn && node.supportsDDC {
                 Action(
                     "arrow.triangle.2.circlepath",
-                    isProbing ? (isKo ? "DDC 동기화 중..." : "Syncing DDC...") : (isKo ? "하드웨어 실측 동기화" : "Sync Hardware DDC"),
+                    isKo ? "하드웨어 실측 동기화" : "Sync Hardware DDC",
                     kind: .soft
                 ) {
                     onResyncHardware()
                 }
+                .disabled(isProbing)
+                .opacity(isProbing ? 0.65 : 1.0)
             }
         }
+        .transaction { $0.animation = nil }
     }
 }
 
@@ -446,6 +459,124 @@ struct DisplayColorAndDDCProTab: View {
                     ? (isKorean ? "VCP \(hexStr) ← \(val) 전송 완료" : "Wrote \(val) to VCP \(hexStr)")
                     : (isKorean ? "VCP \(hexStr) 쓰기 실패" : "Failed writing VCP \(hexStr)")
                 onToast(vcpLastResult)
+            }
+        }
+    }
+}
+
+/// 외장 모니터 전원 끄기/켜기·절전 복귀 시 밝기(및 선택적 화질) 자동 복원 제어 카드.
+struct DisplayAutoRestoreCard: View {
+    let selected: DisplayTopologyNode
+    let config: DisplayAutoRestoreConfig
+    let target: DisplayAutoRestoreTarget?
+    let currentSliderBrightness: Int
+    let isRestoring: Bool
+    let isKo: Bool
+    let onToggleDisplayRestore: (Bool) -> Void
+    let onToggleWatchdog: (Bool) -> Void
+    let onTogglePictureRestore: (Bool) -> Void
+    let onSaveCurrentAsTarget: () -> Void
+    let onRestoreNow: () -> Void
+
+    private var isTargetEnabled: Bool {
+        config.globalEnabled && (target?.enabled ?? false)
+    }
+
+    private var lastRestoreText: String? {
+        guard let target,
+              let epoch = target.lastRestoredAtEpoch,
+              let restoredVal = target.lastRestoredValue else { return nil }
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        let timeStr = fmt.string(from: Date(timeIntervalSince1970: epoch))
+        if let before = target.lastObservedBeforeRestore {
+            return isKo
+                ? "최근 복원 \(before)% → \(restoredVal)% (\(timeStr))"
+                : "Restored \(before)% → \(restoredVal)% (\(timeStr))"
+        }
+        return isKo ? "최근 복원 \(restoredVal)% (\(timeStr))" : "Restored \(restoredVal)% (\(timeStr))"
+    }
+
+    var body: some View {
+        FlagshipSectionCard(
+            title: isKo ? "전원 · 절전 복귀 시 밝기 자동 복원" : "Auto-Restore Brightness on Power / Wake",
+            icon: "arrow.trianglehead.2.counterclockwise.rotate.90",
+            tint: FlagshipPalette.cyan,
+            headerTrailing: {
+                if let target, isTargetEnabled {
+                    StatusPill(
+                        label: isKo ? "복원 목표 \(target.targetBrightness)%" : "Target \(target.targetBrightness)%",
+                        icon: "checkmark.shield.fill",
+                        tone: .ok
+                    )
+                } else {
+                    StatusPill(
+                        label: isKo ? "꺼짐" : "Off",
+                        tone: .neutral
+                    )
+                }
+            }
+        ) {
+            FlagshipToggleRow(
+                icon: "sun.max.trianglebadge.exclamationmark",
+                tint: FlagshipPalette.amber,
+                title: isKo ? "\(selected.name) 밝기 자동 기억 · 복원" : "Remember & Restore \(selected.name) Brightness",
+                subtitle: isKo
+                    ? "모니터 전원을 껐다 켜거나 절전에서 깨어날 때 실측 DDC를 확인해 저장된 밝기로 자동 복원합니다."
+                    : "Verifies hardware DDC on wake or power cycle and restores your saved brightness.",
+                isOn: Binding(
+                    get: { isTargetEnabled },
+                    set: { onToggleDisplayRestore($0) }
+                )
+            ) { _ in }
+
+            if isTargetEnabled {
+                FlagshipToggleRow(
+                    icon: "bolt.shield.fill",
+                    tint: FlagshipPalette.cyan,
+                    title: isKo ? "하드웨어 초기화 상시 감시 (전원 버튼 껐다 켤 때 자동 복구)" : "Hardware Reset Watchdog (Power-Button Guard)",
+                    subtitle: isKo
+                        ? "연결이 끊기지 않고 밝기만 20% 등으로 초기화되는 보조 모니터도 12초 내 자동 감지·복원합니다."
+                        : "Detects monitors that reset brightness to 20% without dropping display link (12s interval).",
+                    isOn: Binding(
+                        get: { config.watchdogEnabled },
+                        set: { onToggleWatchdog($0) }
+                    )
+                ) { _ in }
+
+                FlagshipToggleRow(
+                    icon: "paintpalette.fill",
+                    tint: FlagshipPalette.indigo,
+                    title: isKo ? "명암 · 색온도 · RGB 화질 설정도 함께 복원" : "Also Restore Contrast, Color Temp & RGB Gain",
+                    subtitle: isKo
+                        ? "밝기 복원 시 저장된 명암(0x12)·색온도(0x14)·RGB 게인도 순서대로 재적용합니다."
+                        : "Re-applies saved contrast (0x12), color preset (0x14), and RGB gain after brightness.",
+                    isOn: Binding(
+                        get: { target?.restorePictureSettings ?? false },
+                        set: { onTogglePictureRestore($0) }
+                    )
+                ) { _ in }
+            }
+
+            HStack(spacing: 8) {
+                Action("square.and.arrow.down", isKo ? "현재 값(\(currentSliderBrightness)%) 목표 저장" : "Save \(currentSliderBrightness)% as Target", kind: .soft) {
+                    onSaveCurrentAsTarget()
+                }
+                Action(
+                    "arrow.clockwise.circle.fill",
+                    isRestoring ? (isKo ? "복원 중..." : "Restoring...") : (isKo ? "지금 복원" : "Restore Now"),
+                    kind: .primary
+                ) {
+                    onRestoreNow()
+                }
+                .disabled(isRestoring || target == nil)
+                .opacity((isRestoring || target == nil) ? 0.55 : 1.0)
+
+                Spacer(minLength: 4)
+
+                if let text = lastRestoreText {
+                    StatusPill(label: text, tone: .accent)
+                }
             }
         }
     }

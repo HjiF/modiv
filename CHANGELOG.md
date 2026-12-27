@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to **Modiv** are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [Unreleased] (`develop`)
+
+---
+
+## [1.0.0] - 2026-12-27
+
+### Added
+- **26 Native macOS Flagship Studios** (100% free & open source under **GNU GPL-3.0**):
+  - *Productivity & Workflow*: Clipboard Pro, Notch & File Shelf, Window Studio (with configurable `240 ms` drag-to-edge dwell delay, `5 pt` top-edge protection, optional top-edge maximize toggle, and mid-drag `Esc` cancel), Auto Folder & Rename, Text Expander Pro, Smart Calc Note, Time Tracker, Smart Link Router, Pop Actions, Dialog Quick Jump.
+  - *Hardware, Audio & Input*: Display DDC Pro (Apple Silicon `IOAVService` 1:1 matching, true VCP read sync, **Power/Wake DDC Brightness & Picture Auto-Restore Engine with 12s hardware-reset watchdog**, RGB/ColorSync/HDR, rotation, mirroring, factory reset), Audio Mixer Pro (native `ProcessTap`, 10-band EQ), Battery Guard (Charge Sailing & persistent Keep-Awake), Input & Pointer Pro, MX Mouse Pro (direct HID++ 2.0, 1:1 DPI/MagSpeed SmartShift, 10x low-speed scroll boost, 5-way thumb gestures).
+  - *Media, Creator & Collaboration*: Capture & Vision OCR, Calendar & Focus (0 MB procedural DSP soundscapes), Presenter Studio, Wellness Studio, PDF Studio Pro, Media & Clean Archive, VoiceNote & Subtitles.
+  - *System, Security & Developer*: Stats Pro (Apple Silicon P/E cores, IOReport power, OverSight privacy guard), Deep Cleaner & Disk Map (60fps radial sunburst, LaunchAgent/Helper purge), DevOps Local Hub, NetGuard Pro.
+- **Separated Core Engine (`Modiv --core-daemon`)**: Optional `SMAppService` background daemon keeps Window Snap, MX Mouse, Display DDC Auto-Restore, Keep-Awake, and Clipboard running seamlessly even when the Hub window is closed.
+- **Zero-Residue 0-Byte Vault**: Single opaque SQLite WAL Vault with verified 0-Byte 6-stage module uninstall and full self-uninstaller.
+- **Atomic App & Module Auto-Updater**: GitHub Releases detection over HTTPS, mandatory `.sha256` verification, strict `codesign` + Developer ID Team ID validation, downgrade blocking, atomic `.app` replacement, and automatic stale Core Daemon cycling.
+- **Curated Store, Paginated Announcements Board & 8-Language Localization**: 4 one-click starter packs, 2-pane paginated changelog board (24 entries), 50/50 `[Settings] | [Support]` sidebar footer, and instant live switching across Korean, English, Japanese, Simplified Chinese, Traditional Chinese, Spanish, German, and French.
+- **Open-Source Community Standards & CI**: Added `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/PERMISSIONS.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/workflows/ci.yml`, and adaptive dark/light showcase graphics.
+
+### Fixed
+- **Display DDC Pro Monitor-Switch Stability**: Locked header sync badge height (`24 pt`), metadata bar height (`26 pt`), and Main Display toggle chip height (`28 pt`) with generation-guarded async DDC probing to eliminate vertical layout jumps when switching displays.
+
+### Security
+- **Deep Cleaner Path Canonicalization**: Added symlink resolution, control-character rejection (`\n`, `\r`, `\0`), safe `/bin/mv -f --` delimiters, and unique trash suffixes.
+- **Fail-Closed Self-Updater**: Enforced HTTPS-only URLs, filename sanitization, mandatory `.sha256` verification, strict `codesign` + Team ID check, and downgrade blocking.
+- **Clean Archive Zip-Slip & Symlink Defense**: Blocked symlink ZIP entries (`unzip -Z`) and backslash/null-byte traversal paths before extraction.
+- **Notch LAN Shelf Hardening**: Upgraded share tokens to 24 characters with constant-time validation, strict CSP, `nosniff`, `no-store`, header sanitization, HTML attribute escaping, and a 256 MB transfer limit.
+- **Marketplace Worker Auth & Namespace Protection**: Enforced `REGISTRY_PUBLISH_TOKEN` bearer authentication (fail-closed `503`/`401`), reserved `modiv.*` namespace protection, and a 512 KB package limit.
+- **Vault, Sandbox & Module Upgrade Guards**: Hardened Keychain accessibility (`WhenUnlockedThisDeviceOnly`), extended SSRF blocking to obfuscated/IPv6-mapped/CGNAT addresses, and prevented silent capability escalation or version downgrades during remote module updates.

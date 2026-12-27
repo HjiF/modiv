@@ -210,9 +210,10 @@ public final class MediaArchiveBroker: @unchecked Sendable {
         }
     }
 
-    /// Zip-Slip 경로 탈출(`../` 또는 절대 경로 `/...`) 사전 차단 검사.
+    /// Zip-Slip 경로 탈출(`../`, 절대 경로 `/`, 역슬래시 `\`, NUL 바이트) 사전 차단 검사.
     public static func containsUnsafeArchivePath(_ entries: [String]) -> Bool {
         for entry in entries {
+            if entry.contains("\0") || entry.contains("\\") { return true }
             let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") { return true }
             let comps = trimmed.split(separator: "/")
@@ -221,14 +222,46 @@ public final class MediaArchiveBroker: @unchecked Sendable {
         return false
     }
 
+    /// ZIP 메타데이터(`unzip -Z`)에서 심볼릭 링크 엔트리(`l...`)가 포함되어 있는지 검사한다.
+    public func containsSymlinkEntries(archiveURL: URL) -> Bool {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        task.arguments = ["-Z", archiveURL.standardizedFileURL.path]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        do {
+            try task.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0 else { return true } // fail-closed
+            let text = String(decoding: data, as: UTF8.self)
+            for line in text.components(separatedBy: .newlines) {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("l") && trimmed.count > 10 {
+                    let mode = String(trimmed.prefix(10))
+                    if mode.range(of: #"^l[rwxstST-]{9}$"#, options: .regularExpression) != nil {
+                        return true
+                    }
+                }
+            }
+            return false
+        } catch {
+            return true // fail-closed
+        }
+    }
+
     public func safeExtractZip(archiveURL: URL, destinationDir: URL) -> Bool {
-        let entries = listZipEntries(archiveURL: archiveURL)
-        guard !entries.isEmpty, !Self.containsUnsafeArchivePath(entries) else { return false }
+        let stdArchive = archiveURL.standardizedFileURL
+        let entries = listZipEntries(archiveURL: stdArchive)
+        guard !entries.isEmpty,
+              !Self.containsUnsafeArchivePath(entries),
+              !containsSymlinkEntries(archiveURL: stdArchive) else { return false }
         try? FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
 
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        task.arguments = ["-o", "-q", archiveURL.path, "-d", destinationDir.path]
+        task.arguments = ["-o", "-q", stdArchive.path, "-d", destinationDir.standardizedFileURL.path]
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
         do {

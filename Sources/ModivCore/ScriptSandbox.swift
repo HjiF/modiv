@@ -242,15 +242,35 @@ public final class ScriptSandbox: @unchecked Sendable {
     }
 
     public static func isPrivateOrReservedHost(_ host: String) -> Bool {
-        let lower = host.lowercased()
-        if lower == "localhost" || lower == "::1" || lower.hasSuffix(".local") || lower.hasPrefix("127.") || lower.hasPrefix("10.") || lower.hasPrefix("169.254.") || lower.hasPrefix("192.168.") {
+        var lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasPrefix("[") && lower.hasSuffix("]") {
+            lower = String(lower.dropFirst().dropLast())
+        }
+        while lower.hasSuffix(".") {
+            lower.removeLast()
+        }
+        if lower.isEmpty || lower == "localhost" || lower == "::" || lower == "::1" || lower == "0.0.0.0" {
             return true
         }
-        if lower.hasPrefix("172.") {
-            let parts = lower.split(separator: ".")
-            if parts.count >= 2, let second = Int(parts[1]), (16...31).contains(second) {
-                return true
-            }
+        if lower.hasSuffix(".local") || lower.hasSuffix(".localhost") || lower.hasSuffix(".internal") {
+            return true
+        }
+        // IPv6 예약 대역 (Link-local fe80:, ULA fc/fd, IPv4-mapped ::ffff:)
+        if lower.hasPrefix("::ffff:") || lower.hasPrefix("fe80:") || lower.hasPrefix("fc") && lower.contains(":") || lower.hasPrefix("fd") && lower.contains(":") {
+            return true
+        }
+        // 10진수/16진수/8진수 단일 숫자 IP 우회 차단 (예: 2130706433, 0x7f000001)
+        if lower.allSatisfy(\.isNumber) || lower.hasPrefix("0x") {
+            return true
+        }
+        if lower.hasPrefix("0.") || lower.hasPrefix("127.") || lower.hasPrefix("10.") || lower.hasPrefix("169.254.") || lower.hasPrefix("192.168.") {
+            return true
+        }
+        let parts = lower.split(separator: ".")
+        if parts.count == 4, let first = Int(parts[0]), let second = Int(parts[1]) {
+            if first == 172 && (16...31).contains(second) { return true }
+            if first == 100 && (64...127).contains(second) { return true } // CGNAT 100.64.0.0/10
+            if first >= 224 { return true } // Multicast & Reserved
         }
         return false
     }

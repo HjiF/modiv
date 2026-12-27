@@ -1083,14 +1083,29 @@ public final class PluginHost: ObservableObject {
         return record
     }
 
-    /// 로컬/공식 플래그십 및 원격 레지스트리 업데이트를 모두 지원하는 비동기 모듈 업데이트 (상태·KV·일시정지 100% 보존).
+    /// 로컬/공식 플래그십 및 원격 레지스트리 업데이트를 모두 지원하는 비동기 모듈 업데이트 (상태·KV·일시정지 100% 보존 + 원격 권한 상승/다운그레이드 차단).
     @discardableResult
     public func updatePluginAsync(pluginID: String) async throws -> InstalledPluginRecord {
         flushPendingStateWrites(for: pluginID)
+        let existingRecord = installedPlugins[pluginID]
         let updateInfo = availableUpdates[pluginID]
         let record: InstalledPluginRecord
         if updateInfo?.isRemote == true && marketplace.remoteRegistryURL != nil {
             let remotePkg = try await marketplace.fetchRemotePackage(pluginID: pluginID)
+            if let existing = existingRecord {
+                // 원격 자동 업데이트 중 버전 다운그레이드 차단
+                if ModivSemVer.parse(remotePkg.manifest.version) < ModivSemVer.parse(existing.manifest.version) {
+                    throw ScriptSandboxError.securityViolation("원격 모듈 다운그레이드 차단: v\(existing.manifest.version) -> v\(remotePkg.manifest.version)")
+                }
+                // 원격 자동 업데이트 중 기존 미승인 권한(Capability) 무음 확장 차단
+                let prevCaps = Set(existing.manifest.capabilities)
+                let newCaps = Set(remotePkg.manifest.capabilities)
+                let addedCaps = newCaps.subtracting(prevCaps)
+                if !addedCaps.isEmpty {
+                    let names = addedCaps.map(\.rawValue).sorted().joined(separator: ", ")
+                    throw ScriptSandboxError.capabilityDenied("원격 업데이트의 신규 권한 요청 차단 (수동 재설치 필요): \(names)")
+                }
+            }
             record = try installPackage(remotePkg, recordDownload: false)
             refreshMarketplace()
         } else {

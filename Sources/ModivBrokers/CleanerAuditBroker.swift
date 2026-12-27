@@ -529,9 +529,18 @@ public final class CleanerAuditBroker: @unchecked Sendable {
         let uid = getuid()
 
         for rawPath in paths {
+            // 제어 문자(\n, \r, \0) 포함 경로는 셸/AppleScript 주입 방지를 위해 즉시 차단
+            if rawPath.contains("\n") || rawPath.contains("\r") || rawPath.contains("\0") {
+                blocked.append(rawPath)
+                continue
+            }
             let url = URL(fileURLWithPath: rawPath).standardizedFileURL
             let stdPath = url.path
-            if isProtectedPath(stdPath) || !allAllowedRoots.contains(where: { stdPath.hasPrefix($0) }) {
+            let resolvedPath = url.resolvingSymlinksInPath().standardizedFileURL.path
+            let linkAllowed = !isProtectedPath(stdPath) && allAllowedRoots.contains(where: { stdPath.hasPrefix($0) })
+            let targetAllowed = !isProtectedPath(resolvedPath) && allAllowedRoots.contains(where: { resolvedPath.hasPrefix($0) })
+            // 심볼릭 링크가 허용 루트 밖 보호 경로를 가리키면 즉시 차단 (root 권한 상승 악용 방지)
+            if !linkAllowed || !targetAllowed {
                 blocked.append(stdPath)
                 continue
             }
@@ -556,18 +565,19 @@ public final class CleanerAuditBroker: @unchecked Sendable {
         // 2. root 소유 /Applications 또는 /Library 항목은 관리자 인증 1회로 launchctl bootout + ~/.Trash 이동
         if !needsAdmin.isEmpty {
             let trashPath = userHome.appendingPathComponent(".Trash").path
+            let ts = Int(Date().timeIntervalSince1970)
             var shellParts: [String] = []
-            for item in needsAdmin {
+            for (idx, item) in needsAdmin.enumerated() {
                 let escaped = item.path.replacingOccurrences(of: "'", with: "'\\''")
                 if item.path.hasSuffix(".plist") && (item.path.contains("/LaunchAgents/") || item.path.contains("/LaunchDaemons/")) {
-                    shellParts.append("launchctl bootout gui/\(uid) '\(escaped)' 2>/dev/null || true")
-                    shellParts.append("launchctl bootout system '\(escaped)' 2>/dev/null || true")
-                    shellParts.append("launchctl unload -w '\(escaped)' 2>/dev/null || true")
+                    shellParts.append("/bin/launchctl bootout gui/\(uid) '\(escaped)' 2>/dev/null || true")
+                    shellParts.append("/bin/launchctl bootout system '\(escaped)' 2>/dev/null || true")
+                    shellParts.append("/bin/launchctl unload -w '\(escaped)' 2>/dev/null || true")
                 }
                 let baseName = URL(fileURLWithPath: item.path).lastPathComponent
-                let destName = "\(baseName)_\(Int(Date().timeIntervalSince1970))"
+                let destName = "\(baseName)_\(ts)_\(idx)"
                 let destEsc = ((trashPath as NSString).appendingPathComponent(destName)).replacingOccurrences(of: "'", with: "'\\''")
-                shellParts.append("mv -f '\(escaped)' '\(destEsc)'")
+                shellParts.append("/bin/mv -f -- '\(escaped)' '\(destEsc)'")
             }
             let scriptBody = shellParts.joined(separator: " && ")
             let appleScriptSrc = "do shell script \"\(scriptBody.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\" with administrator privileges"
