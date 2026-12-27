@@ -854,7 +854,8 @@ public final class NotchShelfBroker: @unchecked Sendable {
     @discardableResult
     public func startLANShare(preferredPort: UInt16 = 0) -> Result<LANShareSession, Error> {
         stopLANShare()
-        let token = Self.generateRandomToken(length: 8)
+        // 24자 암호학적 난수 토큰 (브루트포스 차단)
+        let token = Self.generateRandomToken(length: 24)
         let nwPort: NWEndpoint.Port = preferredPort > 0
             ? (NWEndpoint.Port(rawValue: preferredPort) ?? .any)
             : .any
@@ -961,6 +962,8 @@ public final class NotchShelfBroker: @unchecked Sendable {
                 .replacingOccurrences(of: "&", with: "&amp;")
                 .replacingOccurrences(of: "<", with: "&lt;")
                 .replacingOccurrences(of: ">", with: "&gt;")
+                .replacingOccurrences(of: "\"", with: "&quot;")
+                .replacingOccurrences(of: "'", with: "&#39;")
             let kb = max(1, item.sizeBytes / 1024)
             rows += """
             <div class="row"><div><div class="name">\(safeName)</div><div class="meta">\(kb) KB</div></div><a class="btn" href="/\(token)/file/\(idx)">Download</a></div>
@@ -984,19 +987,44 @@ public final class NotchShelfBroker: @unchecked Sendable {
 
             let fileItems = self.itemsSnapshot().filter { $0.fileURL != nil }
             let cleanPath = path.split(separator: "?").first.map(String.init) ?? path
+            let segments = cleanPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
 
-            if cleanPath == "/\(expectedToken)" || cleanPath == "/\(expectedToken)/" {
-                let html = Self.buildLANIndexHTML(token: expectedToken, files: fileItems)
-                self.sendHTTPResponse(conn, status: "200 OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+            // 상수 시간 토큰 비교로 타이밍 공격 및 무작위 경로 탐색 차단
+            guard let suppliedToken = segments.first,
+                  Self.constantTimeEquals(suppliedToken, expectedToken) else {
+                self.sendHTTPResponse(conn, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
                 return
             }
 
-            let prefix = "/\(expectedToken)/file/"
-            if cleanPath.hasPrefix(prefix),
-               let idx = Int(cleanPath.dropFirst(prefix.count)),
+            if segments.count == 1 {
+                let html = Self.buildLANIndexHTML(token: expectedToken, files: fileItems)
+                self.sendHTTPResponse(
+                    conn,
+                    status: "200 OK",
+                    contentType: "text/html; charset=utf-8",
+                    extraHeaders: [
+                        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"
+                    ],
+                    body: Data(html.utf8)
+                )
+                return
+            }
+
+            if segments.count == 3,
+               segments[1] == "file",
+               let idx = Int(segments[2]),
                idx >= 0, idx < fileItems.count,
-               let fileURL = fileItems[idx].fileURL,
-               let fileData = try? Data(contentsOf: fileURL, options: .mappedIfSafe) {
+               let fileURL = fileItems[idx].fileURL {
+                let maxShareBytes: Int64 = 256 * 1024 * 1024
+                let fileSize = Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                guard fileSize >= 0, fileSize <= maxShareBytes else {
+                    self.sendHTTPResponse(conn, status: "413 Payload Too Large", contentType: "text/plain", body: Data("File exceeds 256 MB LAN share limit".utf8))
+                    return
+                }
+                guard let fileData = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else {
+                    self.sendHTTPResponse(conn, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
+                    return
+                }
                 self.lock.lock()
                 self.lanDownloadCount += 1
                 let cb = self.onLANSessionChanged
@@ -1004,7 +1032,8 @@ public final class NotchShelfBroker: @unchecked Sendable {
                 let updated = self.currentLANSession()
                 DispatchQueue.main.async { cb?(updated) }
 
-                let safeFilename = fileURL.lastPathComponent.replacingOccurrences(of: "\"", with: "")
+                // CR/LF/따옴표/역슬래시 제거로 HTTP 응답 헤더 인젝션 완전 차단
+                let safeFilename = Self.sanitizeContentDispositionFilename(fileURL.lastPathComponent)
                 self.sendHTTPResponse(
                     conn,
                     status: "200 OK",
@@ -1019,6 +1048,28 @@ public final class NotchShelfBroker: @unchecked Sendable {
         }
     }
 
+    public static func sanitizeContentDispositionFilename(_ raw: String) -> String {
+        let stripped = raw
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+            .replacingOccurrences(of: "\"", with: "")
+            .replacingOccurrences(of: "\\", with: "")
+            .replacingOccurrences(of: "\0", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return stripped.isEmpty ? "download" : stripped
+    }
+
+    public static func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
+        let a = Array(lhs.utf8)
+        let b = Array(rhs.utf8)
+        guard a.count == b.count else { return false }
+        var diff: UInt8 = 0
+        for i in 0..<a.count {
+            diff |= (a[i] ^ b[i])
+        }
+        return diff == 0
+    }
+
     private func sendHTTPResponse(
         _ conn: NWConnection,
         status: String,
@@ -1029,6 +1080,8 @@ public final class NotchShelfBroker: @unchecked Sendable {
         var header = "HTTP/1.1 \(status)\r\n"
         header += "Content-Type: \(contentType)\r\n"
         header += "Content-Length: \(body.count)\r\n"
+        header += "X-Content-Type-Options: nosniff\r\n"
+        header += "Cache-Control: no-store\r\n"
         header += "Connection: close\r\n"
         for (k, v) in extraHeaders {
             header += "\(k): \(v)\r\n"

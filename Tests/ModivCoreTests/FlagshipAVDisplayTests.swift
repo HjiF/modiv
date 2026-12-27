@@ -513,4 +513,79 @@ final class FlagshipAVDisplayTests: XCTestCase {
         }
         XCTAssertEqual(vault.countPluginPlistsInUserPreferences(), 0)
     }
+
+    // MARK: - Display Brightness Auto-Restore Decision & Persistence Tests
+
+    func testDisplayBrightnessAutoRestoreDecisionAndMatching() throws {
+        // 1. 허용 오차 3% 기준 복원 필요 여부 판정 (보조 모니터 20% 리셋 -> 목표 90% 복원)
+        XCTAssertTrue(DisplayRestoreDecisionEngine.needsRestore(observedPercent: 20, targetPercent: 90))
+        XCTAssertTrue(DisplayRestoreDecisionEngine.needsRestore(observedPercent: 87, targetPercent: 90))
+        XCTAssertFalse(DisplayRestoreDecisionEngine.needsRestore(observedPercent: 89, targetPercent: 90))
+        XCTAssertFalse(DisplayRestoreDecisionEngine.needsRestore(observedPercent: 90, targetPercent: 90))
+        XCTAssertFalse(DisplayRestoreDecisionEngine.needsRestore(observedPercent: 92, targetPercent: 90))
+
+        // 2. 사용자 수동 조절 직후 쿨다운 억제(4초 내 감시 간섭 차단)
+        let now = Date()
+        XCTAssertFalse(DisplayRestoreDecisionEngine.shouldSuppressForRecentUserEdit(lastUserEdit: nil, now: now))
+        XCTAssertTrue(
+            DisplayRestoreDecisionEngine.shouldSuppressForRecentUserEdit(
+                lastUserEdit: now.addingTimeInterval(-1.5),
+                now: now
+            )
+        )
+        XCTAssertFalse(
+            DisplayRestoreDecisionEngine.shouldSuppressForRecentUserEdit(
+                lastUserEdit: now.addingTimeInterval(-5.0),
+                now: now
+            )
+        )
+
+        // 3. 재부팅/핫플러그로 CGDirectDisplayID가 바뀌어도 영속 키 또는 이름 폴백으로 정확 매칭
+        let keyWithSerial = DisplayRestoreDecisionEngine.persistentKey(
+            vendor: 0x0610, model: 0x1560, serial: 12345, name: "ASM-156UCT"
+        )
+        XCTAssertEqual(keyWithSerial, "v1552-m5472-s12345")
+
+        let keyWithoutSerial = DisplayRestoreDecisionEngine.persistentKey(
+            vendor: 0x0610, model: 0x1560, serial: 0, name: "ASM-156UCT"
+        )
+        XCTAssertEqual(keyWithoutSerial, "v1552-m5472-nASM-156UCT")
+
+        let target = DisplayAutoRestoreTarget(
+            displayKey: keyWithoutSerial,
+            displayName: "ASM-156UCT",
+            enabled: true,
+            targetBrightness: 90,
+            restorePictureSettings: true,
+            targetContrast: 50,
+            targetColorPreset: DDCColorPreset.user1.rawValue,
+            targetRedGain: 50,
+            targetGreenGain: 50,
+            targetBlueGain: 62
+        )
+        let targets = [keyWithoutSerial: target]
+        XCTAssertEqual(
+            DisplayRestoreDecisionEngine.matchTarget(forKey: keyWithoutSerial, name: "ASM-156UCT", in: targets)?.targetBrightness,
+            90
+        )
+        // 포트/어댑터 변경으로 키가 달라져도 대소문자 무관 이름 폴백 매칭 성공
+        XCTAssertEqual(
+            DisplayRestoreDecisionEngine.matchTarget(forKey: "v999-m888-s0", name: "asm-156uct", in: targets)?.targetBlueGain,
+            62
+        )
+
+        // 4. Codable 라운드트립 및 범위 클램핑
+        let cfg = DisplayAutoRestoreConfig(
+            globalEnabled: true,
+            watchdogEnabled: true,
+            watchdogIntervalSeconds: 2, // 5초 하한으로 클램핑
+            targets: targets
+        )
+        XCTAssertEqual(cfg.watchdogIntervalSeconds, 5)
+        let encoded = try JSONEncoder().encode(cfg)
+        let decoded = try JSONDecoder().decode(DisplayAutoRestoreConfig.self, from: encoded)
+        XCTAssertEqual(decoded, cfg)
+        XCTAssertEqual(decoded.targets[keyWithoutSerial]?.targetBrightness, 90)
+        XCTAssertEqual(decoded.targets[keyWithoutSerial]?.targetColorPreset, 11)
+    }
 }

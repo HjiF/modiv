@@ -329,20 +329,29 @@ public enum ToolbarTier: Equatable {
         moduleID: String? = nil,
         moduleName: String? = nil,
         moduleVersion: String? = nil,
-        memoryMB: Double? = nil
+        memoryMB: Double? = nil,
+        prefillTitle: String? = nil,
+        referenceApp: String? = nil,
+        referenceURL: String? = nil,
+        bodyText: String? = nil
     ) {
         let url = ModivFeedbackRouter.issueURL(
             kind: kind,
             moduleID: moduleID,
             moduleName: moduleName,
             moduleVersion: moduleVersion,
-            memoryMB: memoryMB
+            memoryMB: memoryMB,
+            prefillTitle: prefillTitle,
+            referenceApp: referenceApp,
+            referenceURL: referenceURL,
+            bodyText: bodyText,
+            isKorean: lang == .ko
         )
         NSWorkspace.shared.open(url)
         showToast(
             lang == .ko
-                ? "환경 정보가 자동 입력된 GitHub 접수 창을 열었습니다"
-                : "Opened pre-filled GitHub issue form"
+                ? "템플릿과 환경 정보가 자동 입력된 GitHub 접수 창을 열었습니다"
+                : "Opened pre-filled GitHub issue form with template"
         )
     }
 

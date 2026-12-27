@@ -1,35 +1,53 @@
 name: Feature Request (기능 추가 요청)
-description: Suggest an enhancement for an existing Modiv module or the hub (기존 모듈 기능 개선 요청)
+description: Suggest an enhancement for an existing Modiv module or the hub (기존 모듈 기능 개선 · 추가 요청)
 title: "[Feature] "
-labels: ["enhancement"]
+labels: ["enhancement", "triage"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        If a real macOS app already implements a similar UX or setting well, include its name and link below so we can match or exceed it cleanly.
+        비슷한 기능을 잘 구현한 기준 앱이 있다면 이름과 링크를 함께 적어 주세요. 훨씬 정확하고 빠르게 구현할 수 있습니다.
   - type: input
     id: module
     attributes:
       label: Target Module (대상 모듈)
-      description: Which existing module should receive this enhancement?
-      placeholder: "Window Studio (modiv.window)"
+      description: Which existing Modiv module or hub area should receive this feature?
+      placeholder: "Window Studio (modiv.window) / Display DDC Pro (modiv.display) / Hub"
     validations:
       required: true
   - type: input
-    id: environment
+    id: reference_app
     attributes:
-      label: Environment (실행 환경)
-      placeholder: "Modiv v1.0.0 · macOS · Apple Silicon"
+      label: Reference macOS App & URL (기준이 되는 실제 앱 · 링크, 선택)
+      description: Example app that already has this UX or behavior (name + website/GitHub link if available).
+      placeholder: "e.g. Rectangle Pro (https://rectangleapp.com/pro), BetterDisplay, Logi Options+, SoundSource"
   - type: textarea
     id: problem
     attributes:
-      label: Use Case & Problem (필요한 이유)
-      description: What workflow problem does this solve?
+      label: Current Pain Point / Use Case (현재 불편한 점 · 필요한 상황)
+      description: Describe the real workflow where Modiv currently falls short.
+      placeholder: |
+        - 어떤 상황에서 불편한가요? (예: 보조 모니터 전원을 껐다 켜면 밝기가 20%로 초기화됨)
+        - 현재 임시로 쓰고 있는 방법이나 외부 앱:
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Proposed Solution (원하는 동작 방식)
-      description: Describe the ideal UX, shortcut, or reference app behavior.
+      label: Desired Behavior, UI & Options (원하는 동작 방식 · 옵션 · 단축키)
+      description: Describe the ideal behavior, default value, toggle/slider, or shortcut.
+      placeholder: |
+        - 원하는 동작 방식:
+        - 필요한 설정 옵션 / 기본값 (예: 240ms 딜레이 슬라이더, ON/OFF 스위치):
+        - 기대 결과:
     validations:
       required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (실행 환경 · Modiv 앱에서 자동 입력)
+      placeholder: "Modiv v1.0.0 · macOS · Apple Silicon"
   - type: markdown
     attributes:
       value: |

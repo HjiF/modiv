@@ -21,6 +21,7 @@ public enum ModivSelfUpdateError: Error, LocalizedError, Sendable {
     case codesignVerificationFailed(String)
     case bundleIDMismatch(expected: String, actual: String)
     case teamIDMismatch(expected: String, actual: String)
+    case downgradeBlocked(current: String, incoming: String)
     case targetNotWritable(URL)
     case atomicReplacementFailed(String)
 
@@ -36,6 +37,8 @@ public enum ModivSelfUpdateError: Error, LocalizedError, Sendable {
             return "번들 ID 불일치 (기대: \(expected), 실제: \(actual))"
         case .teamIDMismatch(let expected, let actual):
             return "개발자 서명 팀 ID 불일치 (기대: \(expected), 실제: \(actual))"
+        case .downgradeBlocked(let current, let incoming):
+            return "구버전 다운그레이드 차단 (현재: v\(current), 수신: v\(incoming))"
         case .targetNotWritable(let url):
             return "앱 경로 쓰기 권한 없음: \(url.path)"
         case .atomicReplacementFailed(let detail):
@@ -116,7 +119,8 @@ public enum ModivAppSelfUpdater {
         replacing targetAppURL: URL,
         expectedBundleID: String,
         expectedTeamID: String?,
-        sha256Verified: Bool = true
+        sha256Verified: Bool = true,
+        allowDowngrade: Bool = false
     ) throws -> ModivSelfUpdateReceipt {
         let fm = FileManager.default
         let parentDir = targetAppURL.deletingLastPathComponent()
@@ -184,6 +188,11 @@ public enum ModivAppSelfUpdater {
             guard newInfo.teamID == expectedTeamID else {
                 throw ModivSelfUpdateError.teamIDMismatch(expected: expectedTeamID, actual: newInfo.teamID ?? "none")
             }
+        }
+        if !allowDowngrade,
+           let prev = previousInfo,
+           ModivCommunityClient.isNewerVersion(prev.version, than: newInfo.version) {
+            throw ModivSelfUpdateError.downgradeBlocked(current: prev.version, incoming: newInfo.version)
         }
 
         // 3. 원자적 교체 (기존 앱 백업 -> 신규 복사 -> 사후 서명 재검증 -> 실패 시 롤백)

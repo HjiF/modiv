@@ -70,6 +70,9 @@ import SwiftUI
         case "--live-capture":
             let outDir = args.count >= 3 ? args[2] : ".ai/tmp/modiv-live"
             try renderLiveCapture(to: outDir)
+        case "--github-showcase":
+            let outDir = args.count >= 3 ? args[2] : "docs/assets"
+            try GitHubShowcaseExporter.export(to: outDir)
         case "--cli":
             try runCLI(Array(args.dropFirst(2)))
         default:
@@ -1097,6 +1100,28 @@ import SwiftUI
             }
             if let draft = result {
                 print("AI 생성 완료: \(draft.package.id) (\(draft.package.manifest.name))")
+            }
+        case "display-restore":
+            DisplayDDCAdapter.shared.refreshAVServices()
+            let cfg = DisplayFlagshipModule.loadAutoRestoreConfig(from: host.vault)
+            let force = args.contains("--force")
+            let vaultRef = host.vault
+            DisplayBrightnessRestoreEngine.shared.start(
+                config: cfg,
+                onPersist: { updated in
+                    DisplayFlagshipModule.saveAutoRestoreConfig(updated, to: vaultRef)
+                }
+            )
+            let outcomes = DisplayBrightnessRestoreEngine.shared.performRestorePassSync(
+                reason: "cli_verify",
+                forceWrite: force
+            )
+            DisplayBrightnessRestoreEngine.shared.stop()
+            if outcomes.isEmpty {
+                print("복원 대상 외장 모니터가 없거나 자동 복원이 꺼져 있습니다.")
+            }
+            for o in outcomes {
+                print("\(o.displayName) [\(o.displayKey)]: before=\(o.observedBefore.map(String.init) ?? "nil")% target=\(o.targetBrightness)% verified=\(o.verifiedAfter.map(String.init) ?? "nil")% restored=\(o.restored) matched=\(o.skippedAlreadyMatched) reason=\(o.reason)")
             }
         default:
             print("알 수 없는 명령: \(sub)")

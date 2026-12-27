@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you for reporting a bug. If you opened this from inside Modiv, your module and macOS info are pre-filled below.
+        Thank you for reporting a bug. If you opened this from inside Modiv, your module and macOS environment are pre-filled below.
         버그를 제보해 주셔서 감사합니다. Modiv 앱 안에서 열었다면 모듈·환경 정보가 자동 채워져 있습니다.
   - type: input
     id: module
@@ -16,33 +16,56 @@ body:
       placeholder: "Display DDC Pro (modiv.display)"
     validations:
       required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Impact / Severity (심각도)
+      options:
+        - "Crash / Data Loss (앱 종료 · 데이터 손실)"
+        - "Core Feature Broken (핵심 기능 동작 불가)"
+        - "UI Glitch / Clipping / Flicker (UI 깨짐 · 잘림 · 깜박임)"
+        - "Minor / Delay / Edge Case (미세 오작동 · 딜레이 · 개선 필요)"
+    validations:
+      required: true
   - type: input
     id: environment
     attributes:
-      label: Environment (실행 환경)
-      description: Modiv version, macOS version, chip architecture, and connected hardware if relevant
+      label: Environment (실행 환경 · Modiv 앱에서 자동 입력)
+      description: Modiv version, macOS version, chip architecture, and connected hardware (monitor/mouse) if relevant.
       placeholder: "Modiv v1.0.0 · macOS 15.x · Apple Silicon (arm64)"
     validations:
       required: true
   - type: textarea
     id: description
     attributes:
-      label: What happened? (발생한 문제)
-      description: Clear summary of the bug and expected behavior.
+      label: Expected vs Actual Behavior (기대한 동작 vs 실제 발생한 문제)
+      description: Clearly describe what you expected to happen and what actually happened.
+      placeholder: |
+        - 기대한 동작:
+        - 실제 발생한 문제:
+        - 발생 빈도 (항상 / 가끔 / 특정 조건):
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Steps to Reproduce (재현 방법)
+      label: Steps to Reproduce (재현 순서)
       placeholder: |
-        1. Open module ...
-        2. Click / adjust ...
-        3. Observe ...
+        1. 대상 모듈 열기 (...)
+        2. 버튼/슬라이더/단축키 조작 (...)
+        3. 발생하는 문제 확인 (...)
     validations:
       required: true
+  - type: checkboxes
+    id: context_checks
+    attributes:
+      label: Environment Checklist (환경 체크 · 해당 항목 선택)
+      options:
+        - label: "Core Engine Daemon (`Modiv --core-daemon`) is enabled (상주 코어 엔진 분리 켜짐)"
+        - label: "Required macOS permissions (Accessibility / Input Monitoring / Screen Recording) are granted (필수 권한 허용됨)"
+        - label: "Occurs with external hardware attached (External DDC monitor / MX Master mouse / Audio DAC) (외장 하드웨어 연결 환경)"
   - type: textarea
     id: screenshots
     attributes:
-      label: Screenshots or Logs (스크린샷 · 로그, 선택)
-      description: Drag and drop screenshots here if UI-related.
+      label: Screenshots or Logs (스크린샷 · 화면 녹화 · 로그, 선택)
+      description: Drag and drop screenshots or console logs here if applicable.

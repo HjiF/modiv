@@ -271,7 +271,7 @@ struct WindowStudioView: View {
                         icon: "hand.draw.fill",
                         tint: FlagshipPalette.cyan,
                         title: isKo ? "화면 가장자리 드래그 스냅" : "Drag to Screen Edge",
-                        subtitle: isKo ? "좌·우·상단·4코너로 끌면 자동 배치" : "Drag to edges or corners to snap",
+                        subtitle: isKo ? "가장자리에서 잠깐 머무를 때만 스냅 (Esc 취소)" : "Hold briefly at edges to snap (Esc to cancel)",
                         isOn: Binding(
                             get: { switcherSettings.dragToEdgeEnabled },
                             set: { v in
@@ -280,6 +280,39 @@ struct WindowStudioView: View {
                             }
                         )
                     )
+                    if switcherSettings.dragToEdgeEnabled {
+                        FlagshipSliderRow(
+                            icon: "timer",
+                            tint: FlagshipPalette.cyan,
+                            title: isKo ? "가장자리 스냅 대기 시간 (오작동 방지)" : "Edge Snap Dwell Delay",
+                            valueLabel: switcherSettings.dragSnapDelayMs == 0
+                                ? (isKo ? "즉시 (0 ms)" : "Instant (0 ms)")
+                                : "\(switcherSettings.dragSnapDelayMs) ms",
+                            value: Binding(
+                                get: { Double(switcherSettings.dragSnapDelayMs) },
+                                set: { v in
+                                    let ms = Int((v / 20.0).rounded() * 20.0)
+                                    WindowSwitcherEngine.shared.updateSettings { $0.dragSnapDelayMs = ms }
+                                    switcherSettings = WindowSwitcherEngine.shared.currentSettings()
+                                }
+                            ),
+                            range: 0...600,
+                            step: 20
+                        )
+                        FlagshipToggleRow(
+                            icon: "arrow.up.to.line",
+                            tint: FlagshipPalette.amber,
+                            title: isKo ? "상단 가장자리 전체화면 스냅" : "Top-Edge Maximize Snap",
+                            subtitle: isKo ? "끄면 창을 맨 위로 옮겨도 현재 크기를 그대로 유지합니다" : "Turn off to place windows at top without maximizing",
+                            isOn: Binding(
+                                get: { switcherSettings.topEdgeMaximizeEnabled },
+                                set: { v in
+                                    WindowSwitcherEngine.shared.updateSettings { $0.topEdgeMaximizeEnabled = v }
+                                    switcherSettings = WindowSwitcherEngine.shared.currentSettings()
+                                }
+                            )
+                        )
+                    }
                     FlagshipToggleRow(
                         icon: "keyboard.fill",
                         tint: FlagshipPalette.indigo,

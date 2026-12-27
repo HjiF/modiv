@@ -1194,15 +1194,32 @@ public final class DisplayBroker: @unchecked Sendable {
             }
             let delta: Float = (keyCode == 2) ? 0.0625 : -0.0625
             let nextLevel = Self.stepBrightness(current: targetNode.brightness, delta: delta)
+            let nextPct = Int((nextLevel * 100.0).rounded())
             DispatchQueue.global(qos: .userInteractive).async { [weak self] in
                 guard let self else { return }
                 if syncAll {
                     for node in nodes {
                         _ = self.ddc.setBrightness(nextLevel, for: node.id, allowUltraLow: true)
+                        if !node.isBuiltIn {
+                            DisplayBrightnessRestoreEngine.shared.recordUserBrightness(
+                                nextPct,
+                                for: node.id,
+                                displayName: node.name,
+                                isBuiltIn: false
+                            )
+                        }
                     }
                     hud?("All Displays", nextLevel)
                 } else {
                     _ = self.ddc.setBrightness(nextLevel, for: targetNode.id, allowUltraLow: true)
+                    if !targetNode.isBuiltIn {
+                        DisplayBrightnessRestoreEngine.shared.recordUserBrightness(
+                            nextPct,
+                            for: targetNode.id,
+                            displayName: targetNode.name,
+                            isBuiltIn: false
+                        )
+                    }
                     hud?(targetNode.name, nextLevel)
                 }
             }

@@ -71,6 +71,10 @@ public enum GlobalWindowShortcutAction: Equatable, Sendable {
 
 public struct WindowSwitcherSettings: Codable, Sendable, Equatable {
     public var dragToEdgeEnabled: Bool
+    /// 가장자리/모서리 진입 후 스냅 프리뷰가 뜨기까지의 머무름 딜레이(ms). 기본 240ms (0~600ms).
+    public var dragSnapDelayMs: Int
+    /// 상단 가장자리로 끌었을 때 최대화 스냅 허용 여부 (끄면 상단 이동 시 현재 크기 유지).
+    public var topEdgeMaximizeEnabled: Bool
     public var globalShortcutsEnabled: Bool
     public var unsnapOnDrag: Bool
     public var altTabEnabled: Bool
@@ -86,6 +90,8 @@ public struct WindowSwitcherSettings: Codable, Sendable, Equatable {
 
     public init(
         dragToEdgeEnabled: Bool = true,
+        dragSnapDelayMs: Int = 240,
+        topEdgeMaximizeEnabled: Bool = true,
         globalShortcutsEnabled: Bool = true,
         unsnapOnDrag: Bool = true,
         altTabEnabled: Bool = true,
@@ -96,6 +102,8 @@ public struct WindowSwitcherSettings: Codable, Sendable, Equatable {
         extendedThirdsRing: Bool = false
     ) {
         self.dragToEdgeEnabled = dragToEdgeEnabled
+        self.dragSnapDelayMs = max(0, min(600, dragSnapDelayMs))
+        self.topEdgeMaximizeEnabled = topEdgeMaximizeEnabled
         self.globalShortcutsEnabled = globalShortcutsEnabled
         self.unsnapOnDrag = unsnapOnDrag
         self.altTabEnabled = altTabEnabled
@@ -107,7 +115,7 @@ public struct WindowSwitcherSettings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case dragToEdgeEnabled, globalShortcutsEnabled, unsnapOnDrag
+        case dragToEdgeEnabled, dragSnapDelayMs, topEdgeMaximizeEnabled, globalShortcutsEnabled, unsnapOnDrag
         case altTabEnabled, loopRadialEnabled, loopTriggerKey, showGhostPreview, liveThumbnailsEnabled, extendedThirdsRing
     }
 
@@ -115,6 +123,9 @@ public struct WindowSwitcherSettings: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = WindowSwitcherSettings()
         self.dragToEdgeEnabled = try c.decodeIfPresent(Bool.self, forKey: .dragToEdgeEnabled) ?? d.dragToEdgeEnabled
+        let rawDelay = try c.decodeIfPresent(Int.self, forKey: .dragSnapDelayMs) ?? d.dragSnapDelayMs
+        self.dragSnapDelayMs = max(0, min(600, rawDelay))
+        self.topEdgeMaximizeEnabled = try c.decodeIfPresent(Bool.self, forKey: .topEdgeMaximizeEnabled) ?? d.topEdgeMaximizeEnabled
         self.globalShortcutsEnabled = try c.decodeIfPresent(Bool.self, forKey: .globalShortcutsEnabled) ?? d.globalShortcutsEnabled
         self.unsnapOnDrag = try c.decodeIfPresent(Bool.self, forKey: .unsnapOnDrag) ?? d.unsnapOnDrag
         self.altTabEnabled = try c.decodeIfPresent(Bool.self, forKey: .altTabEnabled) ?? d.altTabEnabled
@@ -123,6 +134,69 @@ public struct WindowSwitcherSettings: Codable, Sendable, Equatable {
         self.showGhostPreview = try c.decodeIfPresent(Bool.self, forKey: .showGhostPreview) ?? d.showGhostPreview
         self.liveThumbnailsEnabled = try c.decodeIfPresent(Bool.self, forKey: .liveThumbnailsEnabled) ?? d.liveThumbnailsEnabled
         self.extendedThirdsRing = try c.decodeIfPresent(Bool.self, forKey: .extendedThirdsRing) ?? d.extendedThirdsRing
+    }
+}
+
+/// 가장자리 드래그 머무름(Dwell) 딜레이 순수 상태기 (실시간 EventTap + 단위 테스트 공용).
+public struct DragEdgeDwellTracker: Sendable, Equatable {
+    public private(set) var pendingPreset: String?
+    public private(set) var pendingDisplayIndex: Int?
+    public private(set) var enteredAt: TimeInterval?
+    public private(set) var armedPreset: String?
+    public private(set) var armedDisplayIndex: Int?
+
+    public init() {}
+
+    public mutating func reset() {
+        pendingPreset = nil
+        pendingDisplayIndex = nil
+        enteredAt = nil
+        armedPreset = nil
+        armedDisplayIndex = nil
+    }
+
+    /// 현재 존 후보와 시각을 반영해 실제 스냅 프리뷰로 확정(armed)할 프리셋을 갱신한다.
+    /// - Returns: 확정된 프리뷰(`armedPreset`, `armedDisplayIndex`)가 이전 대비 변경되었는지 여부.
+    @discardableResult
+    public mutating func update(
+        candidatePreset: String?,
+        candidateDisplayIndex: Int?,
+        now: TimeInterval,
+        delaySeconds: TimeInterval
+    ) -> Bool {
+        let prevPreset = armedPreset
+        let prevDisplay = armedDisplayIndex
+
+        guard let preset = candidatePreset else {
+            reset()
+            return prevPreset != nil || prevDisplay != nil
+        }
+
+        if delaySeconds <= 0 {
+            pendingPreset = preset
+            pendingDisplayIndex = candidateDisplayIndex
+            enteredAt = now
+            armedPreset = preset
+            armedDisplayIndex = candidateDisplayIndex
+            return (armedPreset != prevPreset) || (armedDisplayIndex != prevDisplay)
+        }
+
+        // 이미 다른 존으로 이동했거나 처음 진입한 경우 타이머 새로 시작
+        if pendingPreset != preset || pendingDisplayIndex != candidateDisplayIndex {
+            pendingPreset = preset
+            pendingDisplayIndex = candidateDisplayIndex
+            enteredAt = now
+            // 다른 존으로 넘어가면 기존 무장 상태 해제 후 새 존의 딜레이를 다시 기다린다
+            armedPreset = nil
+            armedDisplayIndex = nil
+            return (armedPreset != prevPreset) || (armedDisplayIndex != prevDisplay)
+        }
+
+        if let start = enteredAt, (now - start) >= delaySeconds {
+            armedPreset = preset
+            armedDisplayIndex = candidateDisplayIndex
+        }
+        return (armedPreset != prevPreset) || (armedDisplayIndex != prevDisplay)
     }
 }
 
@@ -190,14 +264,15 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
     private var lastLoopPreset: String = "maximize"
     private var cachedThumbnailBytes: UInt64 = 0
 
-    // Drag-to-Edge Snap state (Rectangle-surpassing)
+    // Drag-to-Edge Snap state (Rectangle-surpassing with dwell delay)
     private var dragCandidatePID: Int32 = 0
     private var dragStartFrame: CGRect?
     private var isDraggingWindow: Bool = false
     private var didUnsnapDuringDrag: Bool = false
     private var lastDragProbeTime: TimeInterval = 0
-    private var activeDragEdgePreset: String?
-    private var activeDragDisplayIndex: Int?
+    private var dragDwell = DragEdgeDwellTracker()
+    private var pendingDwellWork: DispatchWorkItem?
+    private var dragSnapCancelledByEsc: Bool = false
 
     public var onAltTabRequested: (@Sendable (_ backward: Bool) -> Void)?
     public var onLoopSessionUpdated: (@Sendable (_ origin: CGPoint, _ cursor: CGPoint, _ resolution: LoopRadialResolution) -> Void)?
@@ -320,17 +395,20 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
     // MARK: - Pure Rectangle-Style Drag-to-Edge & Global Shortcut Resolvers (Testable)
 
     /// AppKit Y-up 좌표계에서 커서가 모니터 가장자리/코너 스냅 존에 진입했는지 판정한다.
+    /// 상단 가장자리(`topEdgeMargin`)는 5pt로 좁게 잡아, 창 제목 표시줄을 메뉴바 바로 아래로 옮길 때 오발동 최대화를 방지한다.
     public static func resolveDragEdgePreset(
         cursor: CGPoint,
         screenFrame: CGRect,
         visibleFrame: CGRect,
-        edgeMargin: CGFloat = 18,
-        cornerMargin: CGFloat = 56
+        edgeMargin: CGFloat = 10,
+        topEdgeMargin: CGFloat = 5,
+        cornerMargin: CGFloat = 44,
+        allowTopMaximize: Bool = true
     ) -> String? {
         guard screenFrame.insetBy(dx: -4, dy: -4).contains(cursor) else { return nil }
         let nearLeft = cursor.x <= visibleFrame.minX + edgeMargin
         let nearRight = cursor.x >= visibleFrame.maxX - edgeMargin
-        let nearTop = cursor.y >= visibleFrame.maxY - edgeMargin
+        let nearTop = cursor.y >= visibleFrame.maxY - topEdgeMargin
         let nearBottom = cursor.y <= visibleFrame.minY + edgeMargin
 
         let inTopCorner = cursor.y >= visibleFrame.maxY - cornerMargin
@@ -344,7 +422,7 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         if (nearRight && inBottomCorner) || (nearBottom && inRightCorner) { return "bottom_right" }
         if nearLeft { return "left" }
         if nearRight { return "right" }
-        if nearTop { return "maximize" }
+        if nearTop { return allowTopMaximize ? "maximize" : nil }
         if nearBottom { return "bottom" }
         return nil
     }
@@ -571,8 +649,10 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         dragStartFrame = nil
         isDraggingWindow = false
         didUnsnapDuringDrag = false
-        activeDragEdgePreset = nil
-        activeDragDisplayIndex = nil
+        dragDwell.reset()
+        pendingDwellWork?.cancel()
+        pendingDwellWork = nil
+        dragSnapCancelledByEsc = false
         lock.unlock()
         if let token {
             GlobalEventTapHub.shared.unregister(token: token)
@@ -621,15 +701,25 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
             }
         }
 
-        // 2. Drag-to-Edge Window Snap (창을 모니터 가장자리로 드래그 시 글래스 프리뷰 + 놓으면 즉시 스냅)
+        // 2. Drag-to-Edge Window Snap (가장자리 머무름 딜레이 후 글래스 프리뷰 + Esc 취소 지원)
         if cfg.dragToEdgeEnabled {
             switch type {
             case .leftMouseDown:
                 handleDragMouseDown()
             case .leftMouseDragged:
-                handleDragMouseDragged(event: event, unsnapEnabled: cfg.unsnapOnDrag)
+                handleDragMouseDragged(
+                    event: event,
+                    unsnapEnabled: cfg.unsnapOnDrag,
+                    delaySeconds: TimeInterval(cfg.dragSnapDelayMs) / 1000.0,
+                    allowTopMaximize: cfg.topEdgeMaximizeEnabled
+                )
             case .leftMouseUp:
                 handleDragMouseUp()
+            case .keyDown:
+                // 드래그 중 Esc(53)를 누르면 무장된 스냅 프리뷰를 즉시 취소하여 현재 크기를 유지한다.
+                if event.getIntegerValueField(.keyboardEventKeycode) == 53 {
+                    cancelActiveDragSnapByEsc()
+                }
             default:
                 break
             }
@@ -689,8 +779,10 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         dragStartFrame = nil
         isDraggingWindow = false
         didUnsnapDuringDrag = false
-        activeDragEdgePreset = nil
-        activeDragDisplayIndex = nil
+        dragDwell.reset()
+        pendingDwellWork?.cancel()
+        pendingDwellWork = nil
+        dragSnapCancelledByEsc = false
         lastDragProbeTime = 0
         lock.unlock()
 
@@ -705,9 +797,37 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         }
     }
 
-    private func handleDragMouseDragged(event: CGEvent, unsnapEnabled: Bool) {
+    private func cancelActiveDragSnapByEsc() {
+        lock.lock()
+        let wasDragging = isDraggingWindow
+        let hadArmed = dragDwell.armedPreset != nil
+        guard wasDragging || hadArmed else {
+            lock.unlock()
+            return
+        }
+        dragSnapCancelledByEsc = true
+        dragDwell.reset()
+        pendingDwellWork?.cancel()
+        pendingDwellWork = nil
+        let cb = onDragSnapPreviewChanged
+        lock.unlock()
+        if hadArmed {
+            DispatchQueue.main.async { cb?(nil, nil) }
+        }
+    }
+
+    private func handleDragMouseDragged(
+        event: CGEvent,
+        unsnapEnabled: Bool,
+        delaySeconds: TimeInterval,
+        allowTopMaximize: Bool
+    ) {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
+        if dragSnapCancelledByEsc {
+            lock.unlock()
+            return
+        }
         guard now - lastDragProbeTime >= 0.022 else {
             lock.unlock()
             return
@@ -768,7 +888,8 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
                 if let preset = Self.resolveDragEdgePreset(
                     cursor: cursorAppKit,
                     screenFrame: screen.frame,
-                    visibleFrame: screen.visibleFrame
+                    visibleFrame: screen.visibleFrame,
+                    allowTopMaximize: allowTopMaximize
                 ) {
                     matchedPreset = preset
                     matchedDisplayIdx = idx
@@ -776,15 +897,67 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
                 }
             }
 
+            let evalNow = ProcessInfo.processInfo.systemUptime
             self.lock.lock()
-            let changed = (self.activeDragEdgePreset != matchedPreset) || (self.activeDragDisplayIndex != matchedDisplayIdx)
-            self.activeDragEdgePreset = matchedPreset
-            self.activeDragDisplayIndex = matchedDisplayIdx
+            guard self.isDraggingWindow && !self.dragSnapCancelledByEsc else {
+                self.lock.unlock()
+                return
+            }
+            let prevPendingPreset = self.dragDwell.pendingPreset
+            let prevPendingDisplay = self.dragDwell.pendingDisplayIndex
+            let changed = self.dragDwell.update(
+                candidatePreset: matchedPreset,
+                candidateDisplayIndex: matchedDisplayIdx,
+                now: evalNow,
+                delaySeconds: delaySeconds
+            )
+            let armedPreset = self.dragDwell.armedPreset
+            let armedDisplay = self.dragDwell.armedDisplayIndex
+            let pendingChanged = (self.dragDwell.pendingPreset != prevPendingPreset)
+                || (self.dragDwell.pendingDisplayIndex != prevPendingDisplay)
+
+            // 커서가 멈춰 있어도 머무름 시간이 지나면 자동으로 프리뷰를 무장하도록 1회성 타이머 예약
+            if matchedPreset == nil {
+                self.pendingDwellWork?.cancel()
+                self.pendingDwellWork = nil
+            } else if armedPreset == nil && (pendingChanged || self.pendingDwellWork == nil) && delaySeconds > 0 {
+                self.pendingDwellWork?.cancel()
+                let expectedPreset = matchedPreset
+                let expectedDisplay = matchedDisplayIdx
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    let fireNow = ProcessInfo.processInfo.systemUptime
+                    self.lock.lock()
+                    guard self.isDraggingWindow,
+                          !self.dragSnapCancelledByEsc,
+                          self.dragDwell.pendingPreset == expectedPreset,
+                          self.dragDwell.pendingDisplayIndex == expectedDisplay else {
+                        self.lock.unlock()
+                        return
+                    }
+                    let didArm = self.dragDwell.update(
+                        candidatePreset: expectedPreset,
+                        candidateDisplayIndex: expectedDisplay,
+                        now: fireNow,
+                        delaySeconds: delaySeconds
+                    )
+                    let nextPreset = self.dragDwell.armedPreset
+                    let nextDisplay = self.dragDwell.armedDisplayIndex
+                    let cb = self.onDragSnapPreviewChanged
+                    self.pendingDwellWork = nil
+                    self.lock.unlock()
+                    if didArm {
+                        cb?(nextDisplay, nextPreset)
+                    }
+                }
+                self.pendingDwellWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds + 0.008, execute: work)
+            }
             let cb = self.onDragSnapPreviewChanged
             self.lock.unlock()
 
             if changed {
-                cb?(matchedDisplayIdx, matchedPreset)
+                cb?(armedDisplay, armedPreset)
             }
         }
     }
@@ -792,15 +965,17 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
     private func handleDragMouseUp() {
         lock.lock()
         let pid = dragCandidatePID
-        let preset = activeDragEdgePreset
-        let displayIdx = activeDragDisplayIndex
+        let preset = dragDwell.armedPreset
+        let displayIdx = dragDwell.armedDisplayIndex
         let wasDragging = isDraggingWindow
         dragCandidatePID = 0
         dragStartFrame = nil
         isDraggingWindow = false
         didUnsnapDuringDrag = false
-        activeDragEdgePreset = nil
-        activeDragDisplayIndex = nil
+        dragDwell.reset()
+        pendingDwellWork?.cancel()
+        pendingDwellWork = nil
+        dragSnapCancelledByEsc = false
         let previewCB = onDragSnapPreviewChanged
         let commitCB = onDragSnapCommitted
         lock.unlock()

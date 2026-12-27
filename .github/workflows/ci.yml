@@ -1,0 +1,75 @@
+name: Modiv CI
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  pull_request:
+    branches:
+      - develop
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-and-swift-tests:
+    name: macOS Swift + Rust Verification
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Build Rust runtime & run Rust tests
+        run: |
+          cargo test --manifest-path rust/Cargo.toml
+          cargo build --manifest-path rust/Cargo.toml --release -p modiv-runtime
+          cargo build --manifest-path rust/Cargo.toml --release --target wasm32-unknown-unknown -p modiv-clipboard
+
+      - name: Verify GPL-3.0 license & static repository hygiene
+        run: |
+          test -f LICENSE
+          grep -q "GNU GENERAL PUBLIC LICENSE" LICENSE
+          python3 - <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(".")
+          targets = [
+              root / "README.md",
+              root / "README.ko.md",
+              root / "README.ja.md",
+              root / "README.zh-CN.md",
+              root / "CONTRIBUTING.md",
+              root / "SECURITY.md",
+              root / "CODE_OF_CONDUCT.md",
+              root / "CHANGELOG.md",
+          ]
+          bad = []
+          for p in targets:
+              if not p.exists():
+                  continue
+              text = p.read_text(encoding="utf-8")
+              for ch in text:
+                  cp = ord(ch)
+                  if (0x1F300 <= cp <= 0x1FAFF) or (0x2600 <= cp <= 0x27BF):
+                      bad.append(f"{p} (U+{cp:04X})")
+                      break
+          if bad:
+              print("Disallowed emoji found in documentation:", ", ".join(bad), file=sys.stderr)
+              sys.exit(1)
+          print("Static repository hygiene check passed.")
+          PY
+
+      - name: Run Swift DesignLint, Security & Core test suite
+        run: swift test

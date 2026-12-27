@@ -239,10 +239,10 @@ final class NativeBrokersTests: XCTestCase {
         _ = t2
     }
 
-    func testPermissionCenterAllSixStatusesAndDeepLinks() {
+    func testPermissionCenterAllNineStatusesAndDeepLinks() {
         let center = PermissionCenter()
         let statuses = center.allStatuses()
-        XCTAssertEqual(statuses.count, 6, "TCC 권한 6종을 모두 진단해야 합니다.")
+        XCTAssertEqual(statuses.count, 9, "TCC 권한 9종을 모두 진단해야 합니다.")
         for st in statuses {
             XCTAssertTrue(st.settingsURL.absoluteString.hasPrefix("x-apple.systempreferences:"))
             XCTAssertFalse(st.titleKo.isEmpty)
