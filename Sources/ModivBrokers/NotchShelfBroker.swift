@@ -1,0 +1,1262 @@
+import AppKit
+import Darwin
+import Foundation
+import Network
+import Quartz
+import UniformTypeIdentifiers
+
+// MARK: - Data Models
+
+public enum ShelfItemKind: String, Codable, Sendable, CaseIterable {
+    case file
+    case url
+    case text
+    case image
+}
+
+/// 참조 전용 파일·URL·텍스트 선반 항목 (원본 파일 중복 복사 0 — SSD 쓰기 절약).
+public struct NotchShelfItem: Identifiable, Codable, Sendable, Equatable {
+    public let id: UUID
+    public let kind: ShelfItemKind
+    public let title: String
+    public let path: String?
+    public let urlString: String?
+    public let textContent: String?
+    public let sizeBytes: UInt64
+    public let utType: String
+    public let addedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        kind: ShelfItemKind,
+        title: String,
+        path: String? = nil,
+        urlString: String? = nil,
+        textContent: String? = nil,
+        sizeBytes: UInt64 = 0,
+        utType: String = UTType.data.identifier,
+        addedAt: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.path = path
+        self.urlString = urlString
+        self.textContent = textContent
+        self.sizeBytes = sizeBytes
+        self.utType = utType
+        self.addedAt = addedAt
+    }
+
+    public var fileURL: URL? {
+        guard let path, !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
+    public var existsOnDisk: Bool {
+        guard let path, !path.isEmpty else { return true }
+        return FileManager.default.fileExists(atPath: path)
+    }
+
+    public var iconSymbol: String {
+        switch kind {
+        case .file:
+            if let path {
+                var isDir: ObjCBool = false
+                if FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue {
+                    return "folder.fill"
+                }
+                let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+                if ["zip", "tar", "gz", "7z", "rar", "dmg"].contains(ext) { return "doc.zipper" }
+                if ["pdf"].contains(ext) { return "doc.richtext" }
+                if ["mp4", "mov", "mkv", "webm"].contains(ext) { return "film" }
+                if ["mp3", "wav", "m4a", "flac"].contains(ext) { return "waveform" }
+                if ["swift", "ts", "tsx", "py", "rs", "json", "md"].contains(ext) { return "doc.text" }
+            }
+            return "doc.fill"
+        case .image:
+            return "photo.fill"
+        case .url:
+            return "link"
+        case .text:
+            return "text.alignleft"
+        }
+    }
+}
+
+public struct LANInterfaceInfo: Identifiable, Codable, Sendable, Equatable {
+    public var id: String { "\(interfaceName):\(ipAddress)" }
+    public let interfaceName: String
+    public let ipAddress: String
+
+    public init(interfaceName: String, ipAddress: String) {
+        self.interfaceName = interfaceName
+        self.ipAddress = ipAddress
+    }
+}
+
+public struct LANShareSession: Codable, Sendable, Equatable {
+    public let isRunning: Bool
+    public let port: UInt16
+    public let primaryIP: String
+    public let shareURL: String
+    public let token: String
+    public let sharedFileNames: [String]
+    public let downloadCount: Int
+    public let interfaces: [LANInterfaceInfo]
+
+    public init(
+        isRunning: Bool = false,
+        port: UInt16 = 0,
+        primaryIP: String = "127.0.0.1",
+        shareURL: String = "",
+        token: String = "",
+        sharedFileNames: [String] = [],
+        downloadCount: Int = 0,
+        interfaces: [LANInterfaceInfo] = []
+    ) {
+        self.isRunning = isRunning
+        self.port = port
+        self.primaryIP = primaryIP
+        self.shareURL = shareURL
+        self.token = token
+        self.sharedFileNames = sharedFileNames
+        self.downloadCount = downloadCount
+        self.interfaces = interfaces
+    }
+}
+
+public enum NotchHUDKind: String, Codable, Sendable {
+    case volume
+    case brightness
+    case airpods
+    case lanShare
+    case shelfDrop
+}
+
+public struct NotchHUDNotification: Sendable, Equatable {
+    public let kind: NotchHUDKind
+    public let title: String
+    public let subtitle: String
+    public let level: Double?
+    public let timestamp: Date
+
+    public init(
+        kind: NotchHUDKind,
+        title: String,
+        subtitle: String = "",
+        level: Double? = nil,
+        timestamp: Date = Date()
+    ) {
+        self.kind = kind
+        self.title = title
+        self.subtitle = subtitle
+        self.level = level
+        self.timestamp = timestamp
+    }
+}
+
+public struct NotchMediaSnapshot: Sendable, Equatable {
+    public let title: String
+    public let artist: String
+    public let album: String
+    public let isPlaying: Bool
+    public let bundleID: String?
+    public let duration: Double
+    public let elapsed: Double
+    public let source: String
+
+    public var hasTrack: Bool { !title.isEmpty }
+
+    public init(
+        title: String = "",
+        artist: String = "",
+        album: String = "",
+        isPlaying: Bool = false,
+        bundleID: String? = nil,
+        duration: Double = 0,
+        elapsed: Double = 0,
+        source: String = "none"
+    ) {
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.isPlaying = isPlaying
+        self.bundleID = bundleID
+        self.duration = duration
+        self.elapsed = elapsed
+        self.source = source
+    }
+}
+
+public struct ShelfSettings: Codable, Sendable, Equatable {
+    public var shakeToOpen: Bool
+    public var notchHoverEnabled: Bool
+    public var autoClearAfterDrop: Bool
+    public var hudOverrideEnabled: Bool
+    public var shakeSensitivity: Double
+
+    public init(
+        shakeToOpen: Bool = true,
+        notchHoverEnabled: Bool = true,
+        autoClearAfterDrop: Bool = true,
+        hudOverrideEnabled: Bool = true,
+        shakeSensitivity: Double = 1.0
+    ) {
+        self.shakeToOpen = shakeToOpen
+        self.notchHoverEnabled = notchHoverEnabled
+        self.autoClearAfterDrop = autoClearAfterDrop
+        self.hudOverrideEnabled = hudOverrideEnabled
+        self.shakeSensitivity = shakeSensitivity
+    }
+}
+
+// MARK: - Shake-to-Open Detector
+
+/// 드래그 중 마우스 급반전(흔들기) 감지 알고리즘 (순수 테스트 가능).
+public final class DragShakeDetector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lastX: Double?
+    private var lastY: Double?
+    private var lastTime: TimeInterval = 0
+    private var lastDirectionX: Int = 0
+    private var lastDirectionY: Int = 0
+    private var reversalTimestamps: [TimeInterval] = []
+    private var lastTriggerTime: TimeInterval = 0
+
+    public init() {}
+
+    public func reset() {
+        lock.lock()
+        lastX = nil
+        lastY = nil
+        lastTime = 0
+        lastDirectionX = 0
+        lastDirectionY = 0
+        reversalTimestamps.removeAll()
+        lock.unlock()
+    }
+
+    /// 드래그 좌표를 기록하고 흔들기 임계 도달 시 true를 반환한다.
+    public func recordSample(
+        x: Double,
+        y: Double,
+        timestamp: TimeInterval,
+        sensitivity: Double = 1.0
+    ) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let clampedSens = max(0.4, min(2.0, sensitivity))
+        let minStep = 14.0 / clampedSens
+        let windowSec = 0.58
+        let cooldownSec = 0.85
+
+        guard let prevX = lastX, let prevY = lastY else {
+            lastX = x
+            lastY = y
+            lastTime = timestamp
+            return false
+        }
+
+        let dt = timestamp - lastTime
+        if dt <= 0.001 { return false }
+        if dt > 0.35 {
+            // 새 드래그 구간 시작
+            lastX = x
+            lastY = y
+            lastTime = timestamp
+            lastDirectionX = 0
+            lastDirectionY = 0
+            reversalTimestamps.removeAll()
+            return false
+        }
+
+        let dx = x - prevX
+        let dy = y - prevY
+        var reversed = false
+
+        if abs(dx) >= minStep {
+            let dirX = dx > 0 ? 1 : -1
+            if lastDirectionX != 0 && dirX != lastDirectionX {
+                reversed = true
+            }
+            lastDirectionX = dirX
+            lastX = x
+            lastTime = timestamp
+        }
+
+        if abs(dy) >= minStep {
+            let dirY = dy > 0 ? 1 : -1
+            if lastDirectionY != 0 && dirY != lastDirectionY {
+                reversed = true
+            }
+            lastDirectionY = dirY
+            lastY = y
+            lastTime = timestamp
+        }
+
+        if reversed {
+            reversalTimestamps.append(timestamp)
+            reversalTimestamps = reversalTimestamps.filter { timestamp - $0 <= windowSec }
+            let requiredReversals = clampedSens >= 1.35 ? 3 : 4
+            if reversalTimestamps.count >= requiredReversals && (timestamp - lastTriggerTime) >= cooldownSec {
+                lastTriggerTime = timestamp
+                reversalTimestamps.removeAll()
+                return true
+            }
+        }
+        return false
+    }
+}
+
+// MARK: - QuickLook Helper
+
+@MainActor
+private final class ShelfQuickLookController: NSObject, @preconcurrency QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    static let shared = ShelfQuickLookController()
+    private var previewURLs: [NSURL] = []
+
+    func show(urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        previewURLs = urls.map { $0 as NSURL }
+        guard let panel = QLPreviewPanel.shared() else { return }
+        panel.dataSource = self
+        panel.delegate = self
+        panel.reloadData()
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        previewURLs.count
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        guard index >= 0 && index < previewURLs.count else { return nil }
+        return previewURLs[index]
+    }
+}
+
+// MARK: - NotchShelfBroker
+
+public enum NotchShelfError: Error, LocalizedError, Sendable {
+    case noFilesToArchive
+    case archiveFailed(String)
+    case lanServerFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .noFilesToArchive: return "압축할 파일이 선반에 없습니다."
+        case .archiveFailed(let msg): return "ZIP 압축 실패: \(msg)"
+        case .lanServerFailed(let msg): return "로컬 LAN 공유 서버 시작 실패: \(msg)"
+        }
+    }
+}
+
+/// 플래그십 #5 파일 드롭 선반·노치 허브·LAN 일회용 공유·미디어 컨트롤 통합 브로커.
+/// Zero-Residue: UserDefaults/Preferences에 절대 기록하지 않고 JSON 직렬화를 통해 VaultStorage에만 위임한다.
+public final class NotchShelfBroker: @unchecked Sendable {
+    public static let shared = NotchShelfBroker()
+    public static let ownerID = "modiv.shelf"
+
+    private let lock = NSLock()
+    private var items: [NotchShelfItem] = []
+    private var settings = ShelfSettings()
+    private let shakeDetector = DragShakeDetector()
+    private var eventTapToken: GlobalEventTapHub.SubscriptionToken?
+
+    // LAN HTTP Server State
+    private var listener: NWListener?
+    private let lanQueue = DispatchQueue(label: "app.ezbuilder.modiv.shelf.lan", qos: .utility)
+    private var lanToken: String = ""
+    private var lanPort: UInt16 = 0
+    private var lanDownloadCount: Int = 0
+    private var lanRunning: Bool = false
+
+    // Callbacks
+    public var onItemsChanged: (@Sendable ([NotchShelfItem]) -> Void)?
+    public var onShakeDetected: (@Sendable (CGPoint) -> Void)?
+    public var onHUDNotification: (@Sendable (NotchHUDNotification) -> Void)?
+    public var onLANSessionChanged: (@Sendable (LANShareSession) -> Void)?
+    public var onPersistSettings: (@Sendable (String) -> Void)?
+    public var onPersistItems: (@Sendable (String) -> Void)?
+
+    public init() {}
+
+    deinit {
+        stopShakeMonitoring()
+        stopLANShare()
+    }
+
+    // MARK: - Settings
+
+    public func currentSettings() -> ShelfSettings {
+        lock.lock()
+        defer { lock.unlock() }
+        return settings
+    }
+
+    public func updateSettings(_ mutate: (inout ShelfSettings) -> Void) {
+        lock.lock()
+        mutate(&settings)
+        let copy = settings
+        let persist = onPersistSettings
+        lock.unlock()
+
+        if copy.shakeToOpen {
+            startShakeMonitoring()
+        } else {
+            stopShakeMonitoring()
+        }
+        if let json = encodeJSON(copy) {
+            persist?(json)
+        }
+    }
+
+    public func exportSettingsJSON() -> String {
+        lock.lock()
+        let copy = settings
+        lock.unlock()
+        return encodeJSON(copy) ?? "{}"
+    }
+
+    public func importSettingsJSON(_ json: String) {
+        guard let data = json.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(ShelfSettings.self, from: data) else { return }
+        lock.lock()
+        settings = decoded
+        lock.unlock()
+    }
+
+    public func exportItemsJSON() -> String {
+        lock.lock()
+        let copy = items
+        lock.unlock()
+        return encodeJSON(copy) ?? "[]"
+    }
+
+    public func importItemsJSON(_ json: String) {
+        guard let data = json.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([NotchShelfItem].self, from: data) else { return }
+        let valid = decoded.filter { $0.existsOnDisk }
+        lock.lock()
+        items = valid
+        let cb = onItemsChanged
+        lock.unlock()
+        cb?(valid)
+    }
+
+    // MARK: - Reference-Only Shelf Operations
+
+    public func itemsSnapshot() -> [NotchShelfItem] {
+        lock.lock()
+        defer { lock.unlock() }
+        return items
+    }
+
+    public func totalReferencedBytes() -> UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return items.reduce(UInt64(0)) { $0 + $1.sizeBytes }
+    }
+
+    @discardableResult
+    public func addFileURLs(_ urls: [URL]) -> [NotchShelfItem] {
+        let fm = FileManager.default
+        var added: [NotchShelfItem] = []
+
+        for url in urls {
+            let standardized = url.standardizedFileURL
+            let path = standardized.path
+            guard fm.fileExists(atPath: path) else { continue }
+            let size = fileOrDirectorySize(at: standardized)
+            let ut = (try? standardized.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? .data
+            let isImage = ut.conforms(to: .image)
+            let item = NotchShelfItem(
+                kind: isImage ? .image : .file,
+                title: standardized.lastPathComponent,
+                path: path,
+                urlString: nil,
+                textContent: nil,
+                sizeBytes: size,
+                utType: ut.identifier
+            )
+            added.append(item)
+        }
+
+        lock.lock()
+        for item in added {
+            if let path = item.path, items.contains(where: { $0.path == path }) {
+                continue
+            }
+            items.insert(item, at: 0)
+        }
+        let snapshot = items
+        let cb = onItemsChanged
+        let persist = onPersistItems
+        lock.unlock()
+
+        cb?(snapshot)
+        if let json = encodeJSON(snapshot) { persist?(json) }
+        return snapshot
+    }
+
+    @discardableResult
+    public func addText(_ text: String, title: String? = nil) -> NotchShelfItem? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let derivedTitle = title?.isEmpty == false
+            ? title!
+            : String(trimmed.prefix(44)).replacingOccurrences(of: "\n", with: " ")
+        let item = NotchShelfItem(
+            kind: .text,
+            title: derivedTitle,
+            textContent: text,
+            sizeBytes: UInt64(text.utf8.count),
+            utType: UTType.utf8PlainText.identifier
+        )
+        lock.lock()
+        items.insert(item, at: 0)
+        let snapshot = items
+        let cb = onItemsChanged
+        let persist = onPersistItems
+        lock.unlock()
+
+        cb?(snapshot)
+        if let json = encodeJSON(snapshot) { persist?(json) }
+        return item
+    }
+
+    @discardableResult
+    public func addWebURL(_ rawURL: String, title: String? = nil) -> NotchShelfItem? {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        let derivedTitle = title?.isEmpty == false
+            ? title!
+            : (url.host ?? trimmed)
+        let item = NotchShelfItem(
+            kind: .url,
+            title: derivedTitle,
+            urlString: trimmed,
+            sizeBytes: UInt64(trimmed.utf8.count),
+            utType: UTType.url.identifier
+        )
+        lock.lock()
+        if !items.contains(where: { $0.urlString == trimmed }) {
+            items.insert(item, at: 0)
+        }
+        let snapshot = items
+        let cb = onItemsChanged
+        let persist = onPersistItems
+        lock.unlock()
+
+        cb?(snapshot)
+        if let json = encodeJSON(snapshot) { persist?(json) }
+        return item
+    }
+
+    public func removeItem(id: UUID) {
+        lock.lock()
+        items.removeAll { $0.id == id }
+        let snapshot = items
+        let cb = onItemsChanged
+        let persist = onPersistItems
+        lock.unlock()
+
+        cb?(snapshot)
+        if let json = encodeJSON(snapshot) { persist?(json) }
+    }
+
+    public func clearItems() {
+        lock.lock()
+        items.removeAll()
+        let cb = onItemsChanged
+        let persist = onPersistItems
+        lock.unlock()
+
+        cb?([])
+        persist?("[]")
+    }
+
+    public func handleDragOutCompleted(itemID: UUID) {
+        lock.lock()
+        let autoClear = settings.autoClearAfterDrop
+        lock.unlock()
+        if autoClear {
+            removeItem(id: itemID)
+        }
+    }
+
+    // MARK: - One-Click Shelf Actions (ZIP ditto / AirDrop / QuickLook / Reveal)
+
+    /// 선반 파일을 `/usr/bin/ditto`로 ZIP 아카이브 생성(원본 변경 없음).
+    public func compressItemsToZIP(
+        itemIDs: [UUID]? = nil,
+        outputDirectory: URL? = nil
+    ) -> Result<URL, Error> {
+        let fileURLs = resolveFileURLs(itemIDs: itemIDs)
+        guard !fileURLs.isEmpty else {
+            return .failure(NotchShelfError.noFilesToArchive)
+        }
+
+        let fm = FileManager.default
+        let targetDir = outputDirectory ?? fileURLs[0].deletingLastPathComponent()
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let zipName = fileURLs.count == 1
+            ? "\(fileURLs[0].deletingPathExtension().lastPathComponent).zip"
+            : "Modiv-Shelf-\(formatter.string(from: Date())).zip"
+        let zipURL = uniqueFileURL(in: targetDir, preferredName: zipName)
+
+        let stagingDir: URL?
+        let sourceToZip: URL
+        if fileURLs.count == 1 {
+            stagingDir = nil
+            sourceToZip = fileURLs[0]
+        } else {
+            let tmp = fm.temporaryDirectory.appendingPathComponent("modiv-shelf-zip-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+                for src in fileURLs {
+                    let dst = uniqueFileURL(in: tmp, preferredName: src.lastPathComponent)
+                    // 같은 볼륨이면 하드링크 우선(SSD 쓰기 0), 실패 시 안전 복사
+                    do {
+                        try fm.linkItem(at: src, to: dst)
+                    } catch {
+                        try fm.copyItem(at: src, to: dst)
+                    }
+                }
+                stagingDir = tmp
+                sourceToZip = tmp
+            } catch {
+                try? fm.removeItem(at: tmp)
+                return .failure(NotchShelfError.archiveFailed(error.localizedDescription))
+            }
+        }
+        defer {
+            if let stagingDir {
+                try? fm.removeItem(at: stagingDir)
+            }
+        }
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        var args = ["-c", "-k", "--sequesterRsrc"]
+        if fileURLs.count == 1 {
+            args.append("--keepParent")
+        }
+        args.append(contentsOf: [sourceToZip.path, zipURL.path])
+        proc.arguments = args
+        let errPipe = Pipe()
+        proc.standardError = errPipe
+
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            if proc.terminationStatus == 0 && fm.fileExists(atPath: zipURL.path) {
+                return .success(zipURL)
+            }
+            let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "exit \(proc.terminationStatus)"
+            return .failure(NotchShelfError.archiveFailed(errText.trimmingCharacters(in: .whitespacesAndNewlines)))
+        } catch {
+            return .failure(NotchShelfError.archiveFailed(error.localizedDescription))
+        }
+    }
+
+    /// AirDrop (`NSSharingService.sendViaAirDrop`) 전송 시트 호출.
+    @discardableResult
+    public func shareViaAirDrop(itemIDs: [UUID]? = nil) -> Bool {
+        let shareObjects = resolveShareObjects(itemIDs: itemIDs)
+        guard !shareObjects.isEmpty else { return false }
+        let trigger = {
+            if let service = NSSharingService(named: .sendViaAirDrop),
+               service.canPerform(withItems: shareObjects) {
+                service.perform(withItems: shareObjects)
+            }
+        }
+        if Thread.isMainThread {
+            trigger()
+        } else {
+            DispatchQueue.main.async(execute: trigger)
+        }
+        return true
+    }
+
+    /// Quick Look (`QLPreviewPanel`) 미리보기 호출.
+    @discardableResult
+    public func openQuickLook(itemIDs: [UUID]? = nil) -> Bool {
+        let urls = resolveFileURLs(itemIDs: itemIDs)
+        guard !urls.isEmpty else { return false }
+        DispatchQueue.main.async {
+            ShelfQuickLookController.shared.show(urls: urls)
+        }
+        return true
+    }
+
+    @discardableResult
+    public func revealInFinder(id: UUID) -> Bool {
+        guard let item = itemsSnapshot().first(where: { $0.id == id }),
+              let url = item.fileURL,
+              FileManager.default.fileExists(atPath: url.path) else {
+            return false
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        return true
+    }
+
+    // MARK: - GlobalEventTapHub Shake Monitoring
+
+    public func startShakeMonitoring() {
+        lock.lock()
+        guard eventTapToken == nil else {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+
+        let mask = GlobalEventTapHub.mask(for: [.leftMouseDragged, .leftMouseUp])
+        let token = GlobalEventTapHub.shared.register(
+            owner: Self.ownerID,
+            eventsOfInterest: mask,
+            priority: 40
+        ) { [weak self] type, event in
+            guard let self else { return Unmanaged.passUnretained(event) }
+            if type == .leftMouseUp {
+                self.shakeDetector.reset()
+                return Unmanaged.passUnretained(event)
+            }
+            if type == .leftMouseDragged {
+                let loc = event.location
+                let now = CFAbsoluteTimeGetCurrent()
+                self.lock.lock()
+                let enabled = self.settings.shakeToOpen
+                let sens = self.settings.shakeSensitivity
+                let cb = self.onShakeDetected
+                self.lock.unlock()
+
+                if enabled && self.shakeDetector.recordSample(x: loc.x, y: loc.y, timestamp: now, sensitivity: sens) {
+                    DispatchQueue.main.async {
+                        cb?(loc)
+                    }
+                }
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        lock.lock()
+        eventTapToken = token
+        lock.unlock()
+    }
+
+    public func stopShakeMonitoring() {
+        lock.lock()
+        let token = eventTapToken
+        eventTapToken = nil
+        lock.unlock()
+        if let token {
+            GlobalEventTapHub.shared.unregister(token: token)
+        }
+        shakeDetector.reset()
+    }
+
+    /// 테스트·시뮬레이션용 흔들기 감지 검증 래퍼.
+    public func feedDragSample(x: Double, y: Double, timestamp: TimeInterval) -> Bool {
+        lock.lock()
+        let sens = settings.shakeSensitivity
+        lock.unlock()
+        return shakeDetector.recordSample(x: x, y: y, timestamp: timestamp, sensitivity: sens)
+    }
+
+    public func emitHUD(_ notification: NotchHUDNotification) {
+        lock.lock()
+        let cb = onHUDNotification
+        lock.unlock()
+        DispatchQueue.main.async {
+            cb?(notification)
+        }
+    }
+
+    // MARK: - Local LAN One-Time File Share Server (getifaddrs + NWListener)
+
+    /// `getifaddrs` 기반 로컬 LAN 활성 IPv4 인터페이스 목록.
+    public func lanInterfaces() -> [LANInterfaceInfo] {
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrPtr) == 0, let firstAddr = ifaddrPtr else {
+            return []
+        }
+        defer { freeifaddrs(ifaddrPtr) }
+
+        var results: [LANInterfaceInfo] = []
+        var cursor: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let ptr = cursor {
+            let iface = ptr.pointee
+            let flags = Int32(iface.ifa_flags)
+            let isUp = (flags & (IFF_UP | IFF_RUNNING)) == (IFF_UP | IFF_RUNNING)
+            let isLoopback = (flags & IFF_LOOPBACK) != 0
+
+            if isUp && !isLoopback, let addr = iface.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) {
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                let res = getnameinfo(
+                    addr,
+                    socklen_t(addr.pointee.sa_len),
+                    &host,
+                    socklen_t(host.count),
+                    nil,
+                    0,
+                    NI_NUMERICHOST
+                )
+                if res == 0 {
+                    let ip = String(cString: host)
+                    let name = String(cString: iface.ifa_name)
+                    if !ip.hasPrefix("169.254.") {
+                        results.append(LANInterfaceInfo(interfaceName: name, ipAddress: ip))
+                    }
+                }
+            }
+            cursor = iface.ifa_next
+        }
+        // en0(Wi-Fi/Ethernet) 우선 정렬
+        return results.sorted { lhs, rhs in
+            if lhs.interfaceName == "en0" && rhs.interfaceName != "en0" { return true }
+            if rhs.interfaceName == "en0" && lhs.interfaceName != "en0" { return false }
+            return lhs.interfaceName < rhs.interfaceName
+        }
+    }
+
+    public func currentLANSession() -> LANShareSession {
+        let ifaces = lanInterfaces()
+        let primaryIP = ifaces.first?.ipAddress ?? "127.0.0.1"
+        lock.lock()
+        let running = lanRunning
+        let port = lanPort
+        let token = lanToken
+        let count = lanDownloadCount
+        let fileNames = items.filter { $0.fileURL != nil }.map(\.title)
+        lock.unlock()
+
+        let url = (running && port > 0 && !token.isEmpty) ? "http://\(primaryIP):\(port)/\(token)" : ""
+        return LANShareSession(
+            isRunning: running,
+            port: port,
+            primaryIP: primaryIP,
+            shareURL: url,
+            token: token,
+            sharedFileNames: fileNames,
+            downloadCount: count,
+            interfaces: ifaces
+        )
+    }
+
+    @discardableResult
+    public func startLANShare(preferredPort: UInt16 = 0) -> Result<LANShareSession, Error> {
+        stopLANShare()
+        let token = Self.generateRandomToken(length: 8)
+        let nwPort: NWEndpoint.Port = preferredPort > 0
+            ? (NWEndpoint.Port(rawValue: preferredPort) ?? .any)
+            : .any
+
+        do {
+            let params = NWParameters.tcp
+            params.allowLocalEndpointReuse = true
+            let listener = try NWListener(using: params, on: nwPort)
+
+            let readySem = DispatchSemaphore(value: 0)
+            final class StateBox: @unchecked Sendable {
+                var boundPort: UInt16 = 0
+                var failure: Error?
+                var signaled = false
+            }
+            let box = StateBox()
+
+            listener.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .ready:
+                    if let p = listener.port?.rawValue {
+                        box.boundPort = p
+                        self?.lock.lock()
+                        self?.lanPort = p
+                        self?.lanRunning = true
+                        self?.lock.unlock()
+                    }
+                    if !box.signaled {
+                        box.signaled = true
+                        readySem.signal()
+                    }
+                case .failed(let err):
+                    box.failure = err
+                    self?.lock.lock()
+                    self?.lanRunning = false
+                    self?.lock.unlock()
+                    if !box.signaled {
+                        box.signaled = true
+                        readySem.signal()
+                    }
+                default:
+                    break
+                }
+            }
+
+            listener.newConnectionHandler = { [weak self] conn in
+                self?.handleLANConnection(conn, expectedToken: token)
+            }
+
+            lock.lock()
+            self.listener = listener
+            self.lanToken = token
+            self.lanDownloadCount = 0
+            lock.unlock()
+
+            listener.start(queue: lanQueue)
+            _ = readySem.wait(timeout: .now() + 1.5)
+
+            if let failure = box.failure {
+                stopLANShare()
+                return .failure(NotchShelfError.lanServerFailed(failure.localizedDescription))
+            }
+
+            let session = currentLANSession()
+            lock.lock()
+            let cb = onLANSessionChanged
+            lock.unlock()
+            DispatchQueue.main.async { cb?(session) }
+            return .success(session)
+        } catch {
+            return .failure(NotchShelfError.lanServerFailed(error.localizedDescription))
+        }
+    }
+
+    public func stopLANShare() {
+        lock.lock()
+        let active = listener
+        listener = nil
+        lanRunning = false
+        lanPort = 0
+        lanToken = ""
+        let cb = onLANSessionChanged
+        lock.unlock()
+
+        active?.cancel()
+        let session = currentLANSession()
+        DispatchQueue.main.async { cb?(session) }
+    }
+
+    public static func parseHTTPRequestPath(_ rawRequest: String) -> String? {
+        guard let firstLine = rawRequest.split(separator: "\r\n", maxSplits: 1).first
+            ?? rawRequest.split(separator: "\n", maxSplits: 1).first else {
+            return nil
+        }
+        let parts = firstLine.split(separator: " ")
+        guard parts.count >= 2, parts[0] == "GET" else { return nil }
+        return String(parts[1])
+    }
+
+    public static func buildLANIndexHTML(token: String, files: [NotchShelfItem]) -> String {
+        var rows = ""
+        for (idx, item) in files.enumerated() {
+            let safeName = item.title
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+            let kb = max(1, item.sizeBytes / 1024)
+            rows += """
+            <div class="row"><div><div class="name">\(safeName)</div><div class="meta">\(kb) KB</div></div><a class="btn" href="/\(token)/file/\(idx)">Download</a></div>
+            """
+        }
+        return """
+        <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Modiv LAN Shelf</title>
+        <style>body{font-family:-apple-system,sans-serif;background:#0f1522;color:#f8fafc;margin:0;padding:24px}h1{font-size:20px;margin:0 0 16px}.card{max-width:560px;margin:0 auto;background:#1a2336;border-radius:16px;padding:18px}.row{display:flex;justify-content:space-between;align-items:center;padding:12px 0}.name{font-weight:600;font-size:14px}.meta{color:#94a3b8;font-size:12px;margin-top:2px}.btn{background:#2563eb;color:#fff;text-decoration:none;padding:8px 14px;border-radius:10px;font-size:13px;font-weight:600}</style></head>
+        <body><div class="card"><h1>Modiv Drop Shelf · LAN</h1>\(rows)</div></body></html>
+        """
+    }
+
+    private func handleLANConnection(_ conn: NWConnection, expectedToken: String) {
+        conn.start(queue: lanQueue)
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, _, _ in
+            guard let self, let data, let reqStr = String(data: data, encoding: .utf8),
+                  let path = Self.parseHTTPRequestPath(reqStr) else {
+                self?.sendHTTPResponse(conn, status: "400 Bad Request", contentType: "text/plain", body: Data("Bad Request".utf8))
+                return
+            }
+
+            let fileItems = self.itemsSnapshot().filter { $0.fileURL != nil }
+            let cleanPath = path.split(separator: "?").first.map(String.init) ?? path
+
+            if cleanPath == "/\(expectedToken)" || cleanPath == "/\(expectedToken)/" {
+                let html = Self.buildLANIndexHTML(token: expectedToken, files: fileItems)
+                self.sendHTTPResponse(conn, status: "200 OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+                return
+            }
+
+            let prefix = "/\(expectedToken)/file/"
+            if cleanPath.hasPrefix(prefix),
+               let idx = Int(cleanPath.dropFirst(prefix.count)),
+               idx >= 0, idx < fileItems.count,
+               let fileURL = fileItems[idx].fileURL,
+               let fileData = try? Data(contentsOf: fileURL, options: .mappedIfSafe) {
+                self.lock.lock()
+                self.lanDownloadCount += 1
+                let cb = self.onLANSessionChanged
+                self.lock.unlock()
+                let updated = self.currentLANSession()
+                DispatchQueue.main.async { cb?(updated) }
+
+                let safeFilename = fileURL.lastPathComponent.replacingOccurrences(of: "\"", with: "")
+                self.sendHTTPResponse(
+                    conn,
+                    status: "200 OK",
+                    contentType: "application/octet-stream",
+                    extraHeaders: ["Content-Disposition": "attachment; filename=\"\(safeFilename)\""],
+                    body: fileData
+                )
+                return
+            }
+
+            self.sendHTTPResponse(conn, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
+        }
+    }
+
+    private func sendHTTPResponse(
+        _ conn: NWConnection,
+        status: String,
+        contentType: String,
+        extraHeaders: [String: String] = [:],
+        body: Data
+    ) {
+        var header = "HTTP/1.1 \(status)\r\n"
+        header += "Content-Type: \(contentType)\r\n"
+        header += "Content-Length: \(body.count)\r\n"
+        header += "Connection: close\r\n"
+        for (k, v) in extraHeaders {
+            header += "\(k): \(v)\r\n"
+        }
+        header += "\r\n"
+        var payload = Data(header.utf8)
+        payload.append(body)
+        conn.send(content: payload, completion: .contentProcessed { _ in
+            conn.cancel()
+        })
+    }
+
+    // MARK: - Notch Media Controls (PrivateAPIGuards + ScriptingBridge/AppleScript Fallback)
+
+    public func fetchNowPlaying() -> NotchMediaSnapshot {
+        if let info = PrivateAPIGuards.shared.fetchNowPlaying(timeoutSeconds: 0.16),
+           info.source == "mediaremote" && !info.title.isEmpty {
+            return NotchMediaSnapshot(
+                title: info.title,
+                artist: info.artist,
+                album: info.album,
+                isPlaying: info.isPlaying,
+                bundleID: info.bundleID,
+                duration: info.duration,
+                elapsed: info.elapsed,
+                source: info.source
+            )
+        }
+        if let scripted = queryRunningPlayerAppleEvents() {
+            return scripted
+        }
+        if let fallback = PrivateAPIGuards.shared.fetchNowPlaying(timeoutSeconds: 0.08) {
+            return NotchMediaSnapshot(
+                title: fallback.title,
+                artist: fallback.artist,
+                album: fallback.album,
+                isPlaying: fallback.isPlaying,
+                bundleID: fallback.bundleID,
+                duration: fallback.duration,
+                elapsed: fallback.elapsed,
+                source: fallback.source
+            )
+        }
+        return NotchMediaSnapshot()
+    }
+
+    @discardableResult
+    public func sendMediaCommand(_ command: PrivateAPIGuards.MediaRemoteCommand) -> Bool {
+        if PrivateAPIGuards.shared.sendMediaCommand(command) {
+            return true
+        }
+        return sendAppleEventMediaCommand(command)
+    }
+
+    private func queryRunningPlayerAppleEvents() -> NotchMediaSnapshot? {
+        let players: [(bundleID: String, appName: String)] = [
+            ("com.apple.Music", "Music"),
+            ("com.spotify.client", "Spotify")
+        ]
+        for player in players {
+            guard NSRunningApplication.runningApplications(withBundleIdentifier: player.bundleID).first != nil else {
+                continue
+            }
+            let src = """
+            tell application "\(player.appName)"
+                if player state is playing or player state is paused then
+                    set tName to name of current track
+                    set tArtist to artist of current track
+                    set tAlbum to album of current track
+                    set tPlaying to (player state is playing)
+                    return tName & "||" & tArtist & "||" & tAlbum & "||" & (tPlaying as string)
+                end if
+            end tell
+            """
+            if let script = NSAppleScript(source: src) {
+                var err: NSDictionary?
+                let result = script.executeAndReturnError(&err)
+                if err == nil, let raw = result.stringValue, !raw.isEmpty {
+                    let parts = raw.components(separatedBy: "||")
+                    if parts.count >= 4 {
+                        return NotchMediaSnapshot(
+                            title: parts[0],
+                            artist: parts[1],
+                            album: parts[2],
+                            isPlaying: parts[3].lowercased() == "true",
+                            bundleID: player.bundleID,
+                            source: "scripting_bridge"
+                        )
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    private func sendAppleEventMediaCommand(_ command: PrivateAPIGuards.MediaRemoteCommand) -> Bool {
+        let verb: String
+        switch command {
+        case .play: verb = "play"
+        case .pause: verb = "pause"
+        case .togglePlayPause: verb = "playpause"
+        case .stop: verb = "stop"
+        case .nextTrack: verb = "next track"
+        case .previousTrack: verb = "previous track"
+        }
+        let players: [(bundleID: String, appName: String)] = [
+            ("com.apple.Music", "Music"),
+            ("com.spotify.client", "Spotify")
+        ]
+        for player in players where NSRunningApplication.runningApplications(withBundleIdentifier: player.bundleID).first != nil {
+            let src = "tell application \"\(player.appName)\" to \(verb)"
+            if let script = NSAppleScript(source: src) {
+                var err: NSDictionary?
+                script.executeAndReturnError(&err)
+                if err == nil { return true }
+            }
+        }
+        return false
+    }
+
+    // MARK: - Memory & Teardown
+
+    public func estimatedMemoryBytes() -> UInt64 {
+        lock.lock()
+        let count = items.count
+        let running = lanRunning
+        lock.unlock()
+        return UInt64(count * 512) + (running ? 196_608 : 32_768)
+    }
+
+    public func teardown() {
+        stopShakeMonitoring()
+        stopLANShare()
+        GlobalEventTapHub.shared.unregister(owner: Self.ownerID)
+        DemandDrivenScheduler.shared.unregister(owner: Self.ownerID)
+        lock.lock()
+        items.removeAll()
+        lock.unlock()
+    }
+
+    // MARK: - Private Helpers
+
+    private func resolveFileURLs(itemIDs: [UUID]?) -> [URL] {
+        let all = itemsSnapshot()
+        let filtered: [NotchShelfItem]
+        if let itemIDs, !itemIDs.isEmpty {
+            let idSet = Set(itemIDs)
+            filtered = all.filter { idSet.contains($0.id) }
+        } else {
+            filtered = all
+        }
+        return filtered.compactMap(\.fileURL).filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    private func resolveShareObjects(itemIDs: [UUID]?) -> [Any] {
+        let all = itemsSnapshot()
+        let filtered: [NotchShelfItem]
+        if let itemIDs, !itemIDs.isEmpty {
+            let idSet = Set(itemIDs)
+            filtered = all.filter { idSet.contains($0.id) }
+        } else {
+            filtered = all
+        }
+        var objects: [Any] = []
+        for item in filtered {
+            if let fileURL = item.fileURL, FileManager.default.fileExists(atPath: fileURL.path) {
+                objects.append(fileURL)
+            } else if let urlStr = item.urlString, let url = URL(string: urlStr) {
+                objects.append(url)
+            } else if let text = item.textContent {
+                objects.append(text)
+            }
+        }
+        return objects
+    }
+
+    private func fileOrDirectorySize(at url: URL) -> UInt64 {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { return 0 }
+        if !isDir.boolValue {
+            let attrs = try? fm.attributesOfItem(atPath: url.path)
+            return (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
+        }
+        var total: UInt64 = 0
+        if let en = fm.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey], options: [.skipsHiddenFiles]) {
+            var inspected = 0
+            for case let child as URL in en {
+                inspected += 1
+                if inspected > 500 { break }
+                if let rv = try? child.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                   rv.isRegularFile == true, let sz = rv.fileSize {
+                    total += UInt64(max(0, sz))
+                }
+            }
+        }
+        return total
+    }
+
+    private func uniqueFileURL(in directory: URL, preferredName: String) -> URL {
+        let fm = FileManager.default
+        let base = directory.appendingPathComponent(preferredName)
+        if !fm.fileExists(atPath: base.path) { return base }
+        let ext = base.pathExtension
+        let stem = base.deletingPathExtension().lastPathComponent
+        for i in 2...999 {
+            let candidateName = ext.isEmpty ? "\(stem)-\(i)" : "\(stem)-\(i).\(ext)"
+            let candidate = directory.appendingPathComponent(candidateName)
+            if !fm.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return directory.appendingPathComponent("\(UUID().uuidString).\(ext)")
+    }
+
+    private static func generateRandomToken(length: Int) -> String {
+        let chars = Array("abcdefghjkmnpqrstuvwxyz23456789")
+        var out = ""
+        out.reserveCapacity(length)
+        for _ in 0..<length {
+            let idx = Int(arc4random_uniform(UInt32(chars.count)))
+            out.append(chars[idx])
+        }
+        return out
+    }
+
+    private func encodeJSON<T: Encodable>(_ value: T) -> String? {
+        guard let data = try? JSONEncoder().encode(value) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}

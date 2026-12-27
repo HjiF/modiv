@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ko</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ko</string>
+		<string>en</string>
+	</array>
+	<key>CFBundleDisplayName</key>
+	<string>Modiv</string>
+	<key>CFBundleExecutable</key>
+	<string>Modiv</string>
+	<key>CFBundleIconFile</key>
+	<string>Modiv</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.ezbuilder.modiv</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Modiv</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>앱별 오디오 믹서(CoreAudio ProcessTap)와 실시간 볼륨 미터를 제공하기 위해 시스템 오디오 캡처 권한이 필요합니다.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>즉석 웹캠 거울 프리뷰(창이 닫히면 카메라 즉시 소등)를 제공하기 위해 카메라 접근 권한이 필요합니다.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>100% 온디바이스 음성 받아쓰기 기능을 제공하기 위해 마이크 접근 권한이 필요합니다.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>100% 온디바이스 음성 전사 및 SRT/VTT 자막 생성을 위해 음성 인식 권한이 필요합니다.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>다음 회의 카운트다운, 1분 전 알림, 화상회의 원클릭 참가 및 미니 달력 동기화를 위해 캘린더 전체 접근 권한이 필요합니다.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>오늘의 회의 일정 조회와 화상회의 링크 자동 파싱을 위해 캘린더 접근 권한이 필요합니다.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>바탕화면 클릭과 드래그를 유지하면서 데스크탑 아이콘만 비파괴적으로 숨기고 복원하기 위해 데스크탑 폴더 접근 권한이 필요합니다.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>파일 선반의 로컬 LAN 원클릭 파일 공유 및 기기 탐색을 위해 로컬 네트워크 접근 권한이 필요합니다.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>

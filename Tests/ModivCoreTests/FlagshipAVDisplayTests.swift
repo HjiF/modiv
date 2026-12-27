@@ -1,0 +1,432 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import PDFKit
+import UniformTypeIdentifiers
+import XCTest
+@testable import ModivBrokers
+@testable import ModivCore
+
+final class FlagshipAVDisplayTests: XCTestCase {
+
+    // MARK: - Synthetic Media Helpers
+
+    private func makeTestCGImage(width: Int = 200, height: Int = 140, innerRect: CGRect? = nil) -> CGImage {
+        let rgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: rgb,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        // Background fill (slate)
+        ctx.setFillColor(CGColor(srgbRed: 0.94, green: 0.96, blue: 0.98, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+        if let rect = innerRect {
+            // Draw top-left oriented rect into CG bottom-left coordinates
+            let cgRect = CGRect(
+                x: rect.origin.x,
+                y: CGFloat(height) - rect.origin.y - rect.height,
+                width: rect.width,
+                height: rect.height
+            )
+            ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.25, blue: 0.85, alpha: 1))
+            ctx.fill(cgRect)
+        } else {
+            // Gradient + blocks to give realistic compression entropy
+            for i in 0..<6 {
+                let c = CGFloat(i) / 6.0
+                ctx.setFillColor(CGColor(srgbRed: 0.1 + c * 0.7, green: 0.2 + c * 0.4, blue: 0.8 - c * 0.3, alpha: 1))
+                ctx.fill(CGRect(x: i * (width / 6), y: 0, width: width / 6, height: height))
+            }
+        }
+        return ctx.makeImage()!
+    }
+
+    private func makePNGData(_ image: CGImage) -> Data {
+        VisionCaptureBroker.shared.encodePNG(image)!
+    }
+
+    private func makeSyntheticPDFData() -> Data {
+        let out = NSMutableData()
+        let consumer = CGDataConsumer(data: out as CFMutableData)!
+        var box = CGRect(x: 0, y: 0, width: 300, height: 220)
+        let ctx = CGContext(consumer: consumer, mediaBox: &box, nil)!
+        ctx.beginPage(mediaBox: &box)
+        ctx.draw(makeTestCGImage(width: 600, height: 440), in: box)
+        ctx.endPage()
+        ctx.closePDF()
+        return out as Data
+    }
+
+    // MARK: - #4 VisionCaptureBroker Tests
+
+    func testSampledColorFormatsAndOKLCHMath() {
+        let cobalt = SampledColor.from(hex: "#0066EE")
+        XCTAssertNotNil(cobalt)
+        XCTAssertEqual(cobalt?.hexString, "#0066EE")
+        XCTAssertEqual(cobalt?.rgbString, "rgb(0, 102, 238)")
+        XCTAssertTrue(cobalt?.swiftUIString.hasPrefix("Color(red:") == true)
+        XCTAssertTrue(cobalt?.oklchString.hasPrefix("oklch(") == true)
+
+        let comp = cobalt!.oklchComponents
+        XCTAssertGreaterThan(comp.l, 0.45)
+        XCTAssertLessThan(comp.l, 0.70)
+        XCTAssertGreaterThan(comp.c, 0.15)
+        XCTAssertGreaterThan(comp.h, 240.0)
+        XCTAssertLessThan(comp.h, 275.0)
+
+        let white = SampledColor(r: 1, g: 1, b: 1)
+        XCTAssertEqual(white.hexString, "#FFFFFF")
+        XCTAssertEqual(white.oklchComponents.l, 1.0, accuracy: 0.01)
+        XCTAssertLessThan(white.oklchComponents.c, 0.005)
+
+        let res = VisionCaptureBroker.shared.execute(command: "capture.color_convert", arguments: ["hex": "#0066EE"])
+        XCTAssertEqual(res["ok"] as? Bool, true)
+        XCTAssertEqual(res["hex"] as? String, "#0066EE")
+    }
+
+    func testPixelEdgeRulerMeasuresExactBoxDistances() {
+        // 200x140 canvas with contrasting blue box from x:40..<140, y:30..<100
+        let box = CGRect(x: 40, y: 30, width: 100, height: 70)
+        let img = makeTestCGImage(width: 200, height: 140, innerRect: box)
+
+        // Probe inside the inner box at (80, 60)
+        let m = VisionCaptureBroker.shared.measurePixelEdges(in: img, at: CGPoint(x: 80, y: 60), colorThreshold: 20)
+        XCTAssertEqual(m.leftDistance, 40, accuracy: 2)
+        XCTAssertEqual(m.rightDistance, 59, accuracy: 2)
+        XCTAssertEqual(m.topDistance, 30, accuracy: 2)
+        XCTAssertEqual(m.bottomDistance, 39, accuracy: 2)
+        XCTAssertGreaterThan(m.horizontalSpan, 95)
+        XCTAssertGreaterThan(m.verticalSpan, 65)
+    }
+
+    func testCoreImageRedactionAndPresentationComposite() {
+        let img = makeTestCGImage(width: 180, height: 120)
+        let redacted = VisionCaptureBroker.shared.renderRedactedImage(
+            cgImage: img,
+            pixelateRects: [CGRect(x: 10, y: 10, width: 60, height: 40)],
+            blurRects: [CGRect(x: 90, y: 50, width: 60, height: 40)]
+        )
+        XCTAssertNotNil(redacted)
+        XCTAssertEqual(redacted?.width, 180)
+        XCTAssertEqual(redacted?.height, 120)
+
+        let start = CGColor(srgbRed: 0, green: 0.4, blue: 0.93, alpha: 1)
+        let end = CGColor(srgbRed: 0.31, green: 0.27, blue: 0.9, alpha: 1)
+        let framed = VisionCaptureBroker.shared.renderPresentationComposite(
+            cgImage: img,
+            padding: 32,
+            cornerRadius: 14,
+            startColor: start,
+            endColor: end
+        )
+        XCTAssertNotNil(framed)
+        XCTAssertEqual(framed?.width, 180 + 64)
+        XCTAssertEqual(framed?.height, 120 + 64)
+
+        let ocr = VisionCaptureBroker.shared.recognize(cgImage: img, joinLines: true)
+        XCTAssertNotNil(ocr.text)
+    }
+
+    // MARK: - #4 MediaOptimizerBroker Tests
+
+    func testImageOptimizationStatsAndOneClickOriginalRestore() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("modiv-mediaopt-\(UUID().uuidString)", isDirectory: true)
+        let backupDir = tmp.appendingPathComponent("originals", isDirectory: true)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        let broker = MediaOptimizerBroker()
+        let img = makeTestCGImage(width: 400, height: 300)
+        let originalPNG = makePNGData(img)
+        let fileURL = tmp.appendingPathComponent("sample.png")
+        try originalPNG.write(to: fileURL)
+
+        let result = broker.optimizeImageData(
+            originalPNG,
+            targetFormat: .jpeg,
+            preset: .compact,
+            stripMetadata: true,
+            sourceName: "sample.png",
+            outputPath: fileURL.path,
+            backupDirectory: backupDir,
+            origin: "manual"
+        )
+        XCTAssertNotNil(result)
+        guard let res = result else { return }
+        try res.data.write(to: fileURL, options: .atomic)
+        XCTAssertEqual(res.format, .jpeg)
+        XCTAssertLessThan(res.optimizedBytes, res.originalBytes)
+        XCTAssertGreaterThan(res.savedBytes, 0)
+        XCTAssertGreaterThan(res.savingsPercent, 0)
+
+        let stats = broker.statsSnapshot()
+        XCTAssertEqual(stats.totalItems, 1)
+        XCTAssertEqual(stats.totalSavedBytes, Int64(res.savedBytes))
+
+        // 1-Click Original Restore must restore exact original PNG bytes
+        let restored = broker.restoreOriginal(recordID: res.record.id)
+        XCTAssertTrue(restored)
+        let restoredBytes = try Data(contentsOf: fileURL)
+        XCTAssertEqual(restoredBytes, originalPNG)
+        XCTAssertEqual(broker.statsSnapshot().totalItems, 0)
+    }
+
+    func testAnimatedGIFAndPDFOptimizationAndWatchFolderLifecycle() throws {
+        let broker = MediaOptimizerBroker()
+        let frames = [
+            makeTestCGImage(width: 96, height: 72, innerRect: CGRect(x: 10, y: 10, width: 20, height: 20)),
+            makeTestCGImage(width: 96, height: 72, innerRect: CGRect(x: 40, y: 20, width: 20, height: 20)),
+            makeTestCGImage(width: 96, height: 72, innerRect: CGRect(x: 60, y: 30, width: 20, height: 20))
+        ]
+        let gif = broker.createAnimatedGIF(from: frames, frameDelay: 0.08)
+        XCTAssertNotNil(gif)
+        XCTAssertEqual(MediaFormat.detect(from: gif!), .gif)
+        let src = CGImageSourceCreateWithData(gif! as CFData, nil)!
+        XCTAssertEqual(CGImageSourceGetCount(src), 3)
+
+        let pdfData = makeSyntheticPDFData()
+        let pdfRes = broker.optimizePDFData(pdfData, preset: .compact, sourceName: "deck.pdf")
+        XCTAssertNotNil(pdfRes)
+        XCTAssertEqual(pdfRes?.format, .pdf)
+        XCTAssertLessThanOrEqual(pdfRes!.optimizedBytes, pdfRes!.originalBytes)
+
+        // FSEvents watch folder start/stop cleanliness
+        let watchDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("modiv-watch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: watchDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: watchDir) }
+
+        XCTAssertTrue(broker.startWatchingFolder(watchDir, preset: .balanced))
+        XCTAssertTrue(broker.isWatchingFolder)
+        broker.stopWatchingFolder()
+        XCTAssertFalse(broker.isWatchingFolder)
+    }
+
+    // MARK: - #6 DisplayDDCAdapter & DisplayBroker Tests
+
+    func testDDCPacketCodecAndReplyChecksumValidation() {
+        // VCP 0x10 Brightness = 80 (0x0050)
+        let writePkt = DisplayDDCAdapter.buildWritePacket(vcp: .brightness, value: 80)
+        XCTAssertEqual(writePkt.count, 6)
+        XCTAssertEqual(writePkt[0], 0x84)
+        XCTAssertEqual(writePkt[1], 0x03)
+        XCTAssertEqual(writePkt[2], 0x10)
+        XCTAssertEqual(writePkt[3], 0x00)
+        XCTAssertEqual(writePkt[4], 0x50)
+        let expectedWriteChk: UInt8 = 0x6E ^ 0x51 ^ 0x84 ^ 0x03 ^ 0x10 ^ 0x00 ^ 0x50
+        XCTAssertEqual(writePkt[5], expectedWriteChk)
+
+        // VCP 0x60 Input Source = USB-C (0x001B)
+        let inputPkt = DisplayDDCAdapter.buildWritePacket(vcp: .inputSource, value: DisplayInputSource.usbC.rawValue)
+        XCTAssertEqual(inputPkt[2], 0x60)
+        XCTAssertEqual(inputPkt[4], 0x1B)
+
+        // VCP 0x12 Contrast Read Request
+        let readReq = DisplayDDCAdapter.buildReadRequestPacket(vcp: .contrast)
+        XCTAssertEqual(readReq.count, 4)
+        XCTAssertEqual(readReq[2], 0x12)
+
+        // Valid 11-byte VCP reply: brightness max=100, current=65
+        var replyBytes: [UInt8] = [0x6E, 0x88, 0x02, 0x00, 0x10, 0x00, 0x00, 0x64, 0x00, 0x41]
+        let replyChk = DisplayDDCAdapter.computeChecksum(seed: 0x50, bytes: replyBytes)
+        replyBytes.append(replyChk)
+
+        let parsed = DisplayDDCAdapter.parseReadReply(Data(replyBytes), expectedVCP: .brightness)
+        XCTAssertNotNil(parsed)
+        XCTAssertEqual(parsed?.current, 65)
+        XCTAssertEqual(parsed?.maximum, 100)
+        XCTAssertEqual(parsed?.percentage, 65)
+
+        // Corrupted checksum must be rejected
+        replyBytes[10] ^= 0xFF
+        XCTAssertNil(DisplayDDCAdapter.parseReadReply(Data(replyBytes), expectedVCP: .brightness))
+    }
+
+    func testDisplayBrokerTopologyProfilesMediaKeysAndSafeVirtualFallback() throws {
+        let ddc = DisplayDDCAdapter()
+        let broker = DisplayBroker(ddc: ddc)
+
+        // Pure coordinate resolution across dual virtual topology nodes
+        let leftNode = DisplayTopologyNode(
+            id: 101, name: "Built-in", originX: 0, originY: 0, width: 1512, height: 982,
+            pixelWidth: 3024, pixelHeight: 1964, isHiDPI: true, isBuiltIn: true, isMain: true,
+            refreshRate: 120, brightness: 0.75, contrast: 75, speakerVolume: 50,
+            supportsDDC: false, controlMethod: .displayServices, activeInput: nil
+        )
+        let rightNode = DisplayTopologyNode(
+            id: 202, name: "LG 4K", originX: 1512, originY: 0, width: 1920, height: 1080,
+            pixelWidth: 3840, pixelHeight: 2160, isHiDPI: true, isBuiltIn: false, isMain: false,
+            refreshRate: 60, brightness: 0.60, contrast: 80, speakerVolume: 40,
+            supportsDDC: true, controlMethod: .ddcHardware, activeInput: .usbC
+        )
+        XCTAssertEqual(DisplayBroker.resolveDisplayID(atCGPoint: CGPoint(x: 400, y: 400), in: [leftNode, rightNode]), 101)
+        XCTAssertEqual(DisplayBroker.resolveDisplayID(atCGPoint: CGPoint(x: 2000, y: 500), in: [leftNode, rightNode]), 202)
+        XCTAssertEqual(DisplayBroker.stepBrightness(current: 0.10, delta: -0.0625), 0.05, accuracy: 0.001)
+        XCTAssertEqual(DisplayBroker.stepBrightness(current: 0.98, delta: 0.0625), 1.0, accuracy: 0.001)
+
+        // Profile capture & Codable round-trip
+        let profile = broker.captureCurrentProfile(name: "Office Desk")
+        let encoded = try JSONEncoder().encode(profile)
+        let decoded = try JSONDecoder().decode(DisplayEnvironmentProfile.self, from: encoded)
+        XCTAssertEqual(decoded.name, "Office Desk")
+        XCTAssertEqual(decoded.topologySignature, profile.topologySignature)
+
+        // GlobalEventTapHub media key routing subscribe & clean unregister
+        let testOwner = "modiv.display.test.\(UUID().uuidString.prefix(6))"
+        broker.enableMediaKeyRouting(owner: testOwner, syncBrightness: true)
+        XCTAssertTrue(broker.isMediaKeyRoutingEnabled)
+        XCTAssertTrue(GlobalEventTapHub.shared.registeredOwners().contains(testOwner))
+        broker.disableMediaKeyRouting()
+        XCTAssertFalse(broker.isMediaKeyRoutingEnabled)
+        XCTAssertFalse(GlobalEventTapHub.shared.registeredOwners().contains(testOwner))
+
+        // DDC software fallback for nonexistent display ID safely returns unsupported without crashing
+        let invalidWrite = ddc.setBrightness(0.08, for: 0xDEAD_BEEF, allowUltraLow: true)
+        XCTAssertFalse(invalidWrite.ok)
+        XCTAssertEqual(invalidWrite.method, .unsupported)
+
+        // Virtual display capability check never crashes
+        _ = broker.isVirtualDisplaySupported()
+    }
+
+    // MARK: - #7 AudioBroker & AudioProcessTapEngine Tests
+
+    func testAudioDevicePriorityResolverAndBluetoothMicGuard() {
+        let airpods = AudioDeviceInfo(
+            id: 10, name: "AirPods Pro", uid: "bt-airpods",
+            isOutput: true, isInput: true, isBluetooth: true, isBuiltIn: false,
+            isDefaultOutput: true, isDefaultInput: false
+        )
+        let usbDAC = AudioDeviceInfo(
+            id: 11, name: "Studio USB DAC", uid: "usb-dac",
+            isOutput: true, isInput: false, isBluetooth: false, isBuiltIn: false,
+            isDefaultOutput: false, isDefaultInput: false
+        )
+        let usbMic = AudioDeviceInfo(
+            id: 12, name: "Shure MV7", uid: "usb-mic",
+            isOutput: false, isInput: true, isBluetooth: false, isBuiltIn: false,
+            isDefaultOutput: false, isDefaultInput: false
+        )
+        let builtInMic = AudioDeviceInfo(
+            id: 13, name: "MacBook Pro Microphone", uid: "builtin-mic",
+            isOutput: false, isInput: true, isBluetooth: false, isBuiltIn: true,
+            isDefaultOutput: false, isDefaultInput: true
+        )
+        let allDevices = [airpods, usbDAC, usbMic, builtInMic]
+
+        let rules = [
+            DevicePriorityRule(deviceUID: "usb-dac", deviceName: "Studio USB DAC", isInput: false, priority: 0),
+            DevicePriorityRule(deviceUID: "bt-airpods", deviceName: "AirPods Pro", isInput: false, priority: 1),
+            DevicePriorityRule(deviceUID: "bt-airpods", deviceName: "AirPods Pro", isInput: true, priority: 0),
+            DevicePriorityRule(deviceUID: "usb-mic", deviceName: "Shure MV7", isInput: true, priority: 1),
+            DevicePriorityRule(deviceUID: "builtin-mic", deviceName: "MacBook Pro Microphone", isInput: true, priority: 2)
+        ]
+
+        // Output priority picks USB DAC first
+        let bestOut = AudioBroker.selectPreferredDevice(
+            from: allDevices, rules: rules, isInput: false, blockBluetoothInput: true
+        )
+        XCTAssertEqual(bestOut?.uid, "usb-dac")
+
+        // Input priority with BT Guard ON must skip AirPods mic and select USB mic
+        let bestInGuarded = AudioBroker.selectPreferredDevice(
+            from: allDevices, rules: rules, isInput: true, blockBluetoothInput: true
+        )
+        XCTAssertEqual(bestInGuarded?.uid, "usb-mic")
+
+        // With BT Guard OFF, priority #0 AirPods mic is allowed
+        let bestInUnguarded = AudioBroker.selectPreferredDevice(
+            from: allDevices, rules: rules, isInput: true, blockBluetoothInput: false
+        )
+        XCTAssertEqual(bestInUnguarded?.uid, "bt-airpods")
+
+        // CoreAudio listener install & clean teardown
+        let broker = AudioBroker()
+        broker.setBluetoothMicGuard(enabled: true, preferredMicUID: nil)
+        XCTAssertTrue(broker.hasActiveListeners)
+        broker.removeCoreAudioListeners()
+        XCTAssertFalse(broker.hasActiveListeners)
+    }
+
+    func testAudioProcessTapEngineEQPresetsBoostClampingAndSafeFallback() throws {
+        let engine = AudioProcessTapEngine()
+
+        // 10-band EQ presets and live AVAudioUnitEQ sync
+        XCTAssertEqual(EQPreset.centerFrequencies.count, 10)
+        engine.applyEQPreset(.bassBoost)
+        let bassState = engine.currentEQState()
+        XCTAssertEqual(bassState.preset, .bassBoost)
+        XCTAssertEqual(bassState.gains.count, 10)
+        XCTAssertEqual(engine.referenceEQBandGains(), EQPreset.bassBoost.defaultGains)
+
+        // Manual band adjustment clamps to [-12, +12] dB and switches to .custom
+        engine.setEQBand(index: 5, gainDB: 18.0)
+        XCTAssertEqual(engine.currentEQState().preset, .custom)
+        XCTAssertEqual(engine.currentEQState().gains[5], 12.0, accuracy: 0.001)
+        engine.setEQBand(index: 0, gainDB: -25.0)
+        XCTAssertEqual(engine.currentEQState().gains[0], -12.0, accuracy: 0.001)
+
+        // Frequency response curve continuity
+        let curve = AudioProcessTapEngine.frequencyResponseCurve(gains: engine.currentEQState().gains, sampleCount: 64)
+        XCTAssertEqual(curve.count, 64)
+
+        // Per-app volume 0~200% boost clamping & rule Codable round-trip
+        engine.setAppVolume(pid: 99991, bundleID: "com.example.player", volume: 2.5)
+        XCTAssertEqual(engine.rule(for: "com.example.player").volume, 2.0, accuracy: 0.001)
+        engine.setAppVolume(pid: 99991, bundleID: "com.example.player", volume: -0.4)
+        XCTAssertEqual(engine.rule(for: "com.example.player").volume, 0.0, accuracy: 0.001)
+        engine.setAppMuted(pid: 99991, bundleID: "com.example.player", muted: true)
+        engine.setAppOutputDevice(pid: 99991, bundleID: "com.example.player", deviceUID: "usb-dac")
+
+        let exported = engine.exportMixRules()
+        let encoded = try JSONEncoder().encode(exported)
+        let decoded = try JSONDecoder().decode([AppMixRule].self, from: encoded)
+        XCTAssertEqual(decoded.first?.bundleID, "com.example.player")
+        XCTAssertEqual(decoded.first?.isMuted, true)
+        XCTAssertEqual(decoded.first?.targetOutputDeviceUID, "usb-dac")
+
+        // TCC/invalid PID ProcessTap attempt falls back safely without crashing
+        let attached = engine.startTap(for: -1, bundleID: "com.invalid.app")
+        XCTAssertFalse(attached)
+        XCTAssertNotNil(engine.capability().fallbackReason)
+
+        // Process discovery executes safely
+        _ = engine.discoverAudioProcesses()
+        engine.stopAllTaps()
+    }
+
+    // MARK: - Zero-Residue Vault Isolation Across All 3 Flagships
+
+    func testThreeFlagshipsZeroResidueVaultIsolationAndPurge() throws {
+        let tmpVaultRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("modiv-av-vault-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpVaultRoot) }
+
+        let vault = try VaultStorage(rootURL: tmpVaultRoot)
+        let ids = [FlagshipCatalog.captureID, FlagshipCatalog.displayID, FlagshipCatalog.audioID]
+        for id in ids {
+            try vault.setKV(pluginID: id, key: "probe_key", value: "probe_val")
+            _ = try vault.writeVaultData(Data("payload".utf8), pluginID: id, bucket: "data", relativePath: "state.json")
+            let usage = try vault.usage(for: id)
+            XCTAssertGreaterThan(usage.dataBytes, 0)
+            XCTAssertEqual(usage.kvRowCount, 1)
+
+            let deletedRows = try vault.purgeKV(for: id)
+            XCTAssertEqual(deletedRows, 1)
+            let vDir = try vault.vaultDirectory(for: id)
+            try FileManager.default.removeItem(at: vDir)
+
+            let post = try vault.usage(for: id)
+            XCTAssertEqual(post.totalBytes, 0)
+            XCTAssertEqual(post.kvRowCount, 0)
+        }
+        XCTAssertEqual(vault.countPluginPlistsInUserPreferences(), 0)
+    }
+}

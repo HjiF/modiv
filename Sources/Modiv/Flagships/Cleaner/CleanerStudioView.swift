@@ -1,0 +1,1229 @@
+import AppKit
+import ModivBrokers
+import ModivCore
+import SwiftUI
+
+enum CleanerStudioTab: String, CaseIterable, Hashable {
+    case diskMap
+    case appsUninstaller
+    case devSystemCaches
+    case updatesLogin
+
+    func label(lang: ResolvedLanguage) -> String {
+        let isKo = lang == .ko
+        switch self {
+        case .diskMap: return isKo ? "디스크 맵" : "Disk Map"
+        case .appsUninstaller: return isKo ? "앱 완전 삭제" : "App Uninstaller"
+        case .devSystemCaches: return isKo ? "개발자 · 캐시" : "Dev & Caches"
+        case .updatesLogin: return isKo ? "업데이트 · 로그인" : "Updates & Login"
+        }
+    }
+}
+
+/// `#3 Mac 클리너·앱 완전 삭제·디스크 맵(modiv.cleaner)` 메인 액터 뷰모델.
+/// Zero-Residue: 모든 설정(sentinel_enabled 등)은 VaultStorage KV에만 저장한다.
+@MainActor
+final class CleanerViewModel: ObservableObject {
+    static let shared = CleanerViewModel()
+
+    @Published var selectedTab: CleanerStudioTab = .diskMap
+    @Published var hasFullDiskAccess: Bool = PermissionCenter.shared.isGranted(.fullDiskAccess)
+
+    // Disk Map Sunburst state
+    @Published var scanRootURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches")
+    @Published var isScanningDisk: Bool = false
+    @Published var diskScanProgress: DiskScanProgress?
+    @Published var diskScanResult: DiskScanResult?
+    @Published var breadcrumbStack: [DiskNode] = []
+    @Published var collectedNodes: [DiskNode] = []
+
+    // App Uninstaller & Orphans & Trash Sentinel
+    @Published var installedApps: [InstalledAppSummary] = []
+    @Published var selectedApp: InstalledAppSummary?
+    @Published var inspectedArtifacts: [AppArtifactEntry] = []
+    @Published var selectedArtifactPaths: Set<String> = []
+    @Published var showOrphansMode: Bool = false
+    @Published var orphanedLeftovers: [OrphanedLeftoverEntry] = []
+    @Published var selectedOrphanPaths: Set<String> = []
+    @Published var sentinelEnabled: Bool = true
+    @Published var sentinelEvents: [TrashSentinelEvent] = []
+    @Published var appSearchQuery: String = ""
+
+    // Dev & System Caches (safe guard: all unchecked by default!)
+    @Published var systemJunkSummary: [String: Any] = [:]
+    @Published var devCaches: [DeveloperCacheEntry] = []
+    @Published var selectedDevCacheKinds: Set<DeveloperCacheKind> = []
+    @Published var isScanningCaches: Bool = false
+
+    // Updates & LaunchAgents
+    @Published var updateEntries: [AppUpdateCheckEntry] = []
+    @Published var isCheckingUpdates: Bool = false
+    @Published var launchAgents: [LaunchAgentEntry] = []
+
+    private weak var boundHost: PluginHost?
+    private let cleaner: CleanerAuditBroker
+    private let scanner: DiskMapScanner
+    private let scheduler: DemandDrivenScheduler
+    private var isActivated = false
+    private var cachedMenuBarSummary: String = "Free --G"
+
+    private static let pluginID = FlagshipCatalog.cleanerID
+
+    init(
+        cleaner: CleanerAuditBroker = .shared,
+        scanner: DiskMapScanner = .shared,
+        scheduler: DemandDrivenScheduler = .shared
+    ) {
+        self.cleaner = cleaner
+        self.scanner = scanner
+        self.scheduler = scheduler
+        refreshFreeSpaceSummary()
+    }
+
+    // MARK: - Flagship Lifecycle
+
+    func activate(host: PluginHost) {
+        boundHost = host
+        if let raw = try? host.vault.getKV(pluginID: Self.pluginID, key: "sentinel_enabled") {
+            sentinelEnabled = (raw != "false")
+        }
+        guard !isActivated else { return }
+        isActivated = true
+
+        refreshFreeSpaceSummary()
+        if sentinelEnabled {
+            startSentinel()
+        }
+
+        scheduler.unregister(owner: Self.pluginID)
+        let diskScanner = scanner
+        scheduler.register(owner: Self.pluginID, tier: .menuBar, interval: 15.0, tolerance: 2.0) { [weak self] in
+            let cap = diskScanner.volumeCapacity(for: "/")
+            let freeGB = Int((Double(cap.availableBytes) / 1_073_741_824.0).rounded())
+            Task { @MainActor [weak self] in
+                self?.cachedMenuBarSummary = "Free \(freeGB)G"
+            }
+        }
+    }
+
+    func suspend() {
+        isActivated = false
+        scanner.cancelCurrentScan()
+        cleaner.stopTrashSentinel()
+        scheduler.unregister(owner: Self.pluginID)
+    }
+
+    func teardown() {
+        suspend()
+        diskScanResult = nil
+        breadcrumbStack.removeAll()
+        collectedNodes.removeAll()
+        installedApps.removeAll()
+        inspectedArtifacts.removeAll()
+        orphanedLeftovers.removeAll()
+        devCaches.removeAll()
+        updateEntries.removeAll()
+        launchAgents.removeAll()
+        sentinelEvents.removeAll()
+        boundHost = nil
+    }
+
+    func onStudioAppear(host: PluginHost) {
+        if !isActivated { activate(host: host) }
+        else { boundHost = host }
+        hasFullDiskAccess = PermissionCenter.shared.isGranted(.fullDiskAccess)
+        if installedApps.isEmpty { loadInstalledAppsAsync() }
+        if devCaches.isEmpty { scanDevAndSystemCachesAsync() }
+        if launchAgents.isEmpty { loadUpdatesAndAgentsAsync() }
+        if diskScanResult == nil && !isScanningDisk {
+            startDiskScan(root: scanRootURL)
+        }
+    }
+
+    func liveMenuBarSummary() -> String {
+        String(cachedMenuBarSummary.prefix(24))
+    }
+
+    func estimatedMemoryBytes() -> UInt64 {
+        let appMem = UInt64(installedApps.count * 256 + orphanedLeftovers.count * 192 + launchAgents.count * 256)
+        let treeMem: UInt64 = diskScanResult == nil ? 0 : 262_144
+        return appMem &+ treeMem &+ 32_768
+    }
+
+    // MARK: - Disk Map Actions
+
+    func startDiskScan(root: URL) {
+        scanRootURL = root
+        isScanningDisk = true
+        diskScanProgress = DiskScanProgress(scannedFiles: 0, scannedBytes: 0, currentPath: root.path, isFinished: false, elapsedSeconds: 0)
+        let diskScanner = scanner
+        let progressCallback: @Sendable (DiskScanProgress) -> Void = { [weak self] prog in
+            Task { @MainActor in
+                self?.diskScanProgress = prog
+            }
+        }
+
+        Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                diskScanner.scan(rootURL: root, maxDepth: 4, maxChildrenPerNode: 24, onProgress: progressCallback)
+            }.value
+            guard let self else { return }
+            self.isScanningDisk = false
+            self.diskScanResult = result
+            self.breadcrumbStack = [result.root]
+            self.refreshFreeSpaceSummary()
+        }
+    }
+
+    func cancelDiskScan() {
+        scanner.cancelCurrentScan()
+        isScanningDisk = false
+    }
+
+    func drillDown(to node: DiskNode) {
+        guard node.isDirectory else { return }
+        breadcrumbStack.append(node)
+    }
+
+    func selectBreadcrumb(index: Int) {
+        guard index >= 0 && index < breadcrumbStack.count else { return }
+        breadcrumbStack = Array(breadcrumbStack.prefix(index + 1))
+    }
+
+    func goUpOneLevel() {
+        if breadcrumbStack.count > 1 {
+            breadcrumbStack.removeLast()
+        }
+    }
+
+    var currentDiskNode: DiskNode? {
+        breadcrumbStack.last ?? diskScanResult?.root
+    }
+
+    var collectedPathSet: Set<String> {
+        Set(collectedNodes.map(\.path))
+    }
+
+    var totalCollectedBytes: UInt64 {
+        collectedNodes.reduce(UInt64(0)) { $0 &+ $1.sizeBytes }
+    }
+
+    func toggleCollect(_ node: DiskNode) {
+        guard !DiskMapScanner.isProtectedPath(node.path) else { return }
+        if let idx = collectedNodes.firstIndex(where: { $0.path == node.path }) {
+            collectedNodes.remove(at: idx)
+        } else {
+            collectedNodes.append(node)
+        }
+    }
+
+    func trashCollectorItems() -> CollectorTrashReport {
+        let paths = collectedNodes.map(\.path)
+        let report = scanner.trashCollectedPaths(paths)
+        let trashedSet = Set(report.trashed)
+        collectedNodes.removeAll { trashedSet.contains($0.path) }
+        if !report.trashed.isEmpty {
+            startDiskScan(root: scanRootURL)
+        }
+        return report
+    }
+
+    // MARK: - App Uninstaller & Sentinel
+
+    func setSentinelEnabled(_ enabled: Bool) {
+        sentinelEnabled = enabled
+        if let host = boundHost {
+            try? host.vault.setKV(pluginID: Self.pluginID, key: "sentinel_enabled", value: enabled ? "true" : "false")
+        }
+        if enabled {
+            startSentinel()
+        } else {
+            cleaner.stopTrashSentinel()
+        }
+    }
+
+    private func startSentinel() {
+        let existing = cleaner.inspectTrashedAppsNow()
+        if !existing.isEmpty {
+            sentinelEvents = existing
+        }
+        cleaner.startTrashSentinel { [weak self] event in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !self.sentinelEvents.contains(where: { $0.bundleID == event.bundleID }) {
+                    self.sentinelEvents.insert(event, at: 0)
+                }
+            }
+        }
+    }
+
+    func loadInstalledAppsAsync() {
+        let broker = cleaner
+        Task { @MainActor [weak self] in
+            let (apps, orphans) = await Task.detached(priority: .utility) {
+                (broker.scanApplications(limit: 80), broker.scanOrphanedLeftovers(limit: 40))
+            }.value
+            guard let self else { return }
+            self.installedApps = apps
+            self.orphanedLeftovers = orphans
+            if self.selectedApp == nil, let first = apps.first {
+                self.selectApp(first)
+            }
+        }
+    }
+
+    func selectApp(_ app: InstalledAppSummary) {
+        selectedApp = app
+        let broker = cleaner
+        Task { @MainActor [weak self] in
+            let artifacts = await Task.detached(priority: .utility) {
+                broker.inspectApp(bundleID: app.bundleID, appName: app.name)
+            }.value
+            guard let self else { return }
+            self.inspectedArtifacts = artifacts
+            self.selectedArtifactPaths = Set(artifacts.map(\.path))
+        }
+    }
+
+    func trashSelectedArtifacts() -> [String: Any] {
+        let paths = Array(selectedArtifactPaths)
+        let res = cleaner.trashPaths(paths)
+        if let app = selectedApp {
+            selectApp(app)
+        }
+        refreshFreeSpaceSummary()
+        return res
+    }
+
+    func trashSentinelLeftovers(_ event: TrashSentinelEvent) -> [String: Any] {
+        let res = cleaner.trashPaths(event.leftovers.map(\.path))
+        sentinelEvents.removeAll { $0.id == event.id }
+        refreshFreeSpaceSummary()
+        return res
+    }
+
+    func trashSelectedOrphans() -> [String: Any] {
+        let res = cleaner.trashPaths(Array(selectedOrphanPaths))
+        selectedOrphanPaths.removeAll()
+        loadInstalledAppsAsync()
+        refreshFreeSpaceSummary()
+        return res
+    }
+
+    // MARK: - Dev & System Caches
+
+    func scanDevAndSystemCachesAsync() {
+        isScanningCaches = true
+        let broker = cleaner
+        Task { @MainActor [weak self] in
+            let dev = await Task.detached(priority: .utility) {
+                broker.scanDeveloperCaches()
+            }.value
+            let junk = broker.scanReclaimableJunk()
+            guard let self else { return }
+            self.systemJunkSummary = junk
+            self.devCaches = dev
+            // 안전 가드: 스캔 시 항상 기본 미선택 상태 유지
+            self.selectedDevCacheKinds.removeAll()
+            self.isScanningCaches = false
+        }
+    }
+
+    func trashSelectedDevCaches() -> CollectorTrashReport {
+        let chosen = devCaches.filter { selectedDevCacheKinds.contains($0.kind) }
+        let report = cleaner.trashDeveloperCaches(chosen)
+        selectedDevCacheKinds.removeAll()
+        scanDevAndSystemCachesAsync()
+        refreshFreeSpaceSummary()
+        return report
+    }
+
+    // MARK: - Updates & LaunchAgents
+
+    func loadUpdatesAndAgentsAsync() {
+        let broker = cleaner
+        Task { @MainActor [weak self] in
+            let (sources, agents) = await Task.detached(priority: .utility) {
+                (broker.scanAppUpdateSources(limit: 80), broker.scanLaunchAgents())
+            }.value
+            guard let self else { return }
+            self.updateEntries = sources
+            self.launchAgents = agents
+        }
+    }
+
+    func checkOnlineUpdatesAsync() {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        let current = updateEntries.isEmpty ? cleaner.scanAppUpdateSources(limit: 80) : updateEntries
+        let broker = cleaner
+        Task { @MainActor [weak self] in
+            let checked = await broker.checkSparkleUpdates(entries: current)
+            guard let self else { return }
+            self.updateEntries = checked
+            self.isCheckingUpdates = false
+        }
+    }
+
+    func toggleLaunchAgent(_ agent: LaunchAgentEntry) -> Bool {
+        let ok = cleaner.setUserLaunchAgentDisabled(plistPath: agent.plistPath, disabled: !agent.isDisabled)
+        if ok {
+            launchAgents = cleaner.scanLaunchAgents()
+        }
+        return ok
+    }
+
+    func refreshFreeSpaceSummary() {
+        let cap = scanner.volumeCapacity(for: "/")
+        let freeGB = Int((Double(cap.availableBytes) / 1_073_741_824.0).rounded())
+        cachedMenuBarSummary = "Free \(freeGB)G"
+    }
+}
+
+// MARK: - FlagshipStudioModule Conformance
+
+public struct CleanerFlagshipModule: FlagshipStudioModule {
+    public static let pluginID: String = FlagshipCatalog.cleanerID
+
+    public init() {}
+
+    public func makeHubStudioView(
+        host: PluginHost,
+        appState: ModivAppState,
+        availableWidth: CGFloat
+    ) -> AnyView {
+        AnyView(
+            CleanerStudioView(
+                viewModel: .shared,
+                host: host,
+                appState: appState,
+                availableWidth: availableWidth
+            )
+        )
+    }
+
+    public func makePopoverCompactView(
+        host: PluginHost,
+        appState: ModivAppState
+    ) -> AnyView {
+        AnyView(
+            CleanerPopoverCompactView(
+                viewModel: .shared,
+                host: host,
+                appState: appState
+            )
+        )
+    }
+
+    public func liveMenuBarSummary() -> String {
+        CleanerViewModel.shared.liveMenuBarSummary()
+    }
+
+    public func estimatedMemoryBytes() -> UInt64 {
+        CleanerViewModel.shared.estimatedMemoryBytes()
+    }
+
+    public func activate(host: PluginHost) {
+        CleanerViewModel.shared.activate(host: host)
+    }
+
+    public func suspend() {
+        CleanerViewModel.shared.suspend()
+    }
+
+    public func teardown() {
+        CleanerViewModel.shared.teardown()
+    }
+}
+
+// MARK: - Main Cleaner Studio View
+
+struct CleanerStudioView: View {
+    @ObservedObject var viewModel: CleanerViewModel
+    @ObservedObject var host: PluginHost
+    @ObservedObject var appState: ModivAppState
+    let availableWidth: CGFloat
+
+    private var isKo: Bool { appState.lang == .ko }
+    private var compact: Bool { availableWidth < 720 }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                if !viewModel.hasFullDiskAccess {
+                    FlagshipPermissionBanner(kind: .fullDiskAccess, lang: appState.lang) {
+                        viewModel.hasFullDiskAccess = PermissionCenter.shared.isGranted(.fullDiskAccess)
+                    }
+                }
+
+                if let firstSentinel = viewModel.sentinelEvents.first {
+                    trashSentinelBanner(firstSentinel)
+                }
+
+                HStack(spacing: 10) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        FlagshipTabBar(items: CleanerStudioTab.allCases, selection: $viewModel.selectedTab) { tab in
+                            tab.label(lang: appState.lang)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    StatusPill(
+                        label: isKo ? "휴지통 복구 안전" : "Recoverable Trash",
+                        icon: "checkmark.shield.fill",
+                        tone: .ok
+                    )
+                }
+
+                switch viewModel.selectedTab {
+                case .diskMap:
+                    diskMapTab
+                case .appsUninstaller:
+                    appUninstallerTab
+                case .devSystemCaches:
+                    devAndSystemCachesTab
+                case .updatesLogin:
+                    updatesAndLoginTab
+                }
+            }
+            .padding(.bottom, 16)
+        }
+        .onAppear { viewModel.onStudioAppear(host: host) }
+    }
+
+    private func trashSentinelBanner(_ event: TrashSentinelEvent) -> some View {
+        HStack(spacing: 12) {
+            Glyph("trash.circle.fill", 18)
+                .foregroundStyle(M.warn)
+                .frame(width: 36, height: 36)
+                .background(M.warn.opacity(0.15), in: M.shape(10))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isKo ? "휴지통 Sentinel: \(event.appName) 잔여물 \(event.leftovers.count)건 감지"
+                     : "Trash Sentinel: \(event.leftovers.count) leftovers found for \(event.appName)")
+                    .font(M.Fonts.title)
+                    .foregroundStyle(M.ink)
+                Text("\(event.bundleID) · \(CleanerSunburstView.formatBytes(event.totalLeftoverBytes))")
+                    .font(M.Fonts.caption.monospacedDigit())
+                    .foregroundStyle(M.sub)
+            }
+
+            Spacer(minLength: 6)
+
+            Action("trash", isKo ? "잔여물 정리" : "Clean Leftovers", kind: .primary) {
+                let res = viewModel.trashSentinelLeftovers(event)
+                let mb = (res["freed_mb"] as? Double) ?? 0
+                appState.showToast(isKo ? String(format: "%.1f MB 휴지통으로 이동됨", mb) : String(format: "Moved %.1f MB to Trash", mb))
+            }
+        }
+        .padding(14)
+        .background(M.warn.opacity(0.10), in: M.shape(16))
+    }
+
+    // MARK: - Tab 1: Sunburst Disk Map + Collector
+
+    private var diskMapTab: some View {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let presets: [(String, URL)] = [
+            (isKo ? "사용자 캐시" : "User Caches", home.appendingPathComponent("Library/Caches")),
+            ("~/Library", home.appendingPathComponent("Library")),
+            (isKo ? "홈 폴더 (~)" : "Home (~)", home),
+            ("/Applications", URL(fileURLWithPath: "/Applications"))
+        ]
+
+        return VStack(alignment: .leading, spacing: 14) {
+            FlagshipSectionCard(
+                title: isKo ? "APFS 방사형 디스크 맵 (getattrlistbulk 병렬 스캔)" : "APFS Radial Disk Map (Parallel getattrlistbulk)",
+                icon: "chart.pie.fill",
+                tint: FlagshipPalette.primary,
+                headerTrailing: {
+                    if viewModel.isScanningDisk {
+                        Action("stop.fill", isKo ? "중지" : "Cancel", kind: .destructive) {
+                            viewModel.cancelDiskScan()
+                        }
+                    } else {
+                        Action("arrow.clockwise", isKo ? "다시 스캔" : "Rescan", kind: .selected) {
+                            viewModel.startDiskScan(root: viewModel.scanRootURL)
+                        }
+                    }
+                }
+            ) {
+                FlowChipLayout(spacing: 6, rowSpacing: 6) {
+                    ForEach(presets, id: \.0) { preset in
+                        let active = viewModel.scanRootURL.standardizedFileURL == preset.1.standardizedFileURL
+                        Action("folder", preset.0, kind: active ? .selected : .soft) {
+                            viewModel.startDiskScan(root: preset.1)
+                        }
+                    }
+                    Action("folder.badge.plus", isKo ? "폴더 선택..." : "Choose Folder...", kind: .soft) {
+                        chooseCustomScanFolder()
+                    }
+                }
+
+                if viewModel.isScanningDisk, let prog = viewModel.diskScanProgress {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(isKo ? "스캔 중 · \(prog.scannedFiles)개 파일 · \(CleanerSunburstView.formatBytes(prog.scannedBytes))"
+                                 : "Scanning · \(prog.scannedFiles) files · \(CleanerSunburstView.formatBytes(prog.scannedBytes))")
+                                .font(M.Fonts.label.monospacedDigit())
+                                .foregroundStyle(M.ink)
+                            Text(prog.currentPath)
+                                .font(M.Fonts.caption)
+                                .foregroundStyle(M.quiet)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer()
+                    }
+                    .padding(11)
+                    .background(M.over, in: M.shape(11))
+                } else if let current = viewModel.currentDiskNode {
+                    CleanerSunburstView(
+                        rootNode: current,
+                        breadcrumbPath: viewModel.breadcrumbStack,
+                        collectedPaths: viewModel.collectedPathSet,
+                        lang: appState.lang,
+                        compact: compact,
+                        onDrillDown: { viewModel.drillDown(to: $0) },
+                        onSelectBreadcrumb: { viewModel.selectBreadcrumb(index: $0) },
+                        onGoUp: { viewModel.goUpOneLevel() },
+                        onToggleCollect: { viewModel.toggleCollect($0) },
+                        onRevealInFinder: { _ = CleanerAuditBroker.shared.revealPath($0) }
+                    )
+                }
+            }
+
+            collectorDockCard
+        }
+    }
+
+    private var collectorDockCard: some View {
+        FlagshipSectionCard(
+            title: isKo ? "수집함 (Collector) — 복구 가능한 휴지통 안전 이동" : "Collector Dock — Recoverable Safe Trash",
+            icon: "tray.full.fill",
+            tint: viewModel.collectedNodes.isEmpty ? M.sub : M.danger,
+            headerTrailing: {
+                Text("\(viewModel.collectedNodes.count)\(isKo ? "건" : " items") · \(CleanerSunburstView.formatBytes(viewModel.totalCollectedBytes))")
+                    .font(M.Fonts.metric)
+                    .foregroundStyle(viewModel.collectedNodes.isEmpty ? M.sub : M.danger)
+            }
+        ) {
+            if viewModel.collectedNodes.isEmpty {
+                Text(isKo ? "디스크 맵에서 항목의 + 버튼을 누르거나 파일을 클릭해 수집함에 담으세요. Group Containers 및 개인 문서는 자동 보호됩니다."
+                     : "Click + on any entry in the Disk Map to stage it here. Group Containers, Documents, Desktop & Downloads are permanently protected.")
+                    .font(M.Fonts.caption)
+                    .foregroundStyle(M.sub)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(viewModel.collectedNodes) { node in
+                        HStack(spacing: 8) {
+                            Glyph(node.isDirectory ? "folder.fill" : "doc.fill", 12).foregroundStyle(M.danger)
+                            Text(node.path)
+                                .font(M.Fonts.caption)
+                                .foregroundStyle(M.ink)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Text(CleanerSunburstView.formatBytes(node.sizeBytes))
+                                .font(M.Fonts.metric)
+                                .foregroundStyle(M.sub)
+                            Tool("xmark", isKo ? "빼기" : "Remove", side: 22) {
+                                viewModel.toggleCollect(node)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(M.over, in: M.shape(9))
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Action("xmark", isKo ? "수집함 비우기" : "Clear", kind: .soft) {
+                        viewModel.collectedNodes.removeAll()
+                    }
+                    Spacer()
+                    Primary(
+                        title: isKo ? "휴지통으로 이동 (\(CleanerSunburstView.formatBytes(viewModel.totalCollectedBytes)))"
+                            : "Move to Trash (\(CleanerSunburstView.formatBytes(viewModel.totalCollectedBytes)))",
+                        icon: "trash"
+                    ) {
+                        let report = viewModel.trashCollectorItems()
+                        appState.showToast(
+                            isKo ? "\(report.trashed.count)건 휴지통 이동 · \(CleanerSunburstView.formatBytes(report.freedBytes)) 회수"
+                                 : "Trashed \(report.trashed.count) items · Reclaimed \(CleanerSunburstView.formatBytes(report.freedBytes))"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 2: App Uninstaller (8-Area) & Orphaned Leftovers
+
+    private var appUninstallerTab: some View {
+        let q = viewModel.appSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filteredApps = q.isEmpty
+            ? viewModel.installedApps
+            : viewModel.installedApps.filter {
+                $0.name.lowercased().contains(q) || $0.bundleID.lowercased().contains(q)
+            }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            FlagshipToggleRow(
+                icon: "bin.xmark.fill",
+                tint: FlagshipPalette.primary,
+                title: isKo ? "휴지통 자동 감시 (Trash Sentinel FSEvents)" : "Trash Sentinel (FSEvents Auto-Audit)",
+                subtitle: isKo ? "Finder에서 .app을 휴지통에 버리면 ~/Library 8개 영역 잔여물을 즉시 감지합니다."
+                    : "Detects .app bundles moved to ~/.Trash and audits 8 Library areas automatically.",
+                isOn: Binding(
+                    get: { viewModel.sentinelEnabled },
+                    set: { viewModel.setSentinelEnabled($0) }
+                )
+            )
+
+            HStack(spacing: 8) {
+                Action("app.badge.checkmark", isKo ? "설치된 앱 (\(viewModel.installedApps.count))" : "Installed Apps (\(viewModel.installedApps.count))", kind: viewModel.showOrphansMode ? .soft : .selected) {
+                    viewModel.showOrphansMode = false
+                }
+                Action("doc.questionmark", isKo ? "고아 잔여물 (\(viewModel.orphanedLeftovers.count))" : "Orphaned Leftovers (\(viewModel.orphanedLeftovers.count))", kind: viewModel.showOrphansMode ? .selected : .soft) {
+                    viewModel.showOrphansMode = true
+                }
+                Spacer()
+                Tool("arrow.clockwise", isKo ? "새로고침" : "Refresh", side: 28) {
+                    viewModel.loadInstalledAppsAsync()
+                }
+            }
+
+            if viewModel.showOrphansMode {
+                orphansCard
+            } else {
+                Field(hint: isKo ? "앱 이름 또는 번들 ID 검색..." : "Search app name or bundle ID...", value: $viewModel.appSearchQuery)
+
+                if compact {
+                    VStack(spacing: 12) {
+                        installedAppsListCard(filteredApps)
+                        selectedAppLeftoversCard
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: 12) {
+                        installedAppsListCard(filteredApps).frame(maxWidth: 320)
+                        selectedAppLeftoversCard.frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+    }
+
+    private func installedAppsListCard(_ apps: [InstalledAppSummary]) -> some View {
+        FlagshipSectionCard(
+            title: isKo ? "설치된 애플리케이션" : "Installed Applications",
+            icon: "square.grid.2x2.fill",
+            tint: FlagshipPalette.primary
+        ) {
+            VStack(spacing: 5) {
+                ForEach(apps.prefix(20)) { app in
+                    let active = viewModel.selectedApp?.bundleID == app.bundleID
+                    Button {
+                        viewModel.selectApp(app)
+                    } label: {
+                        HStack(spacing: 9) {
+                            AppGlyph(bundle: app.bundleID, size: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(app.name)
+                                    .font(M.Fonts.body)
+                                    .fontWeight(active ? .bold : .medium)
+                                    .foregroundStyle(active ? M.selectedInk : M.ink)
+                                    .lineLimit(1)
+                                Text(app.bundleID)
+                                    .font(M.Fonts.caption)
+                                    .foregroundStyle(M.quiet)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Text(CleanerSunburstView.formatBytes(app.sizeBytes))
+                                .font(M.Fonts.metric)
+                                .foregroundStyle(M.sub)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(active ? M.selectedRow : M.over, in: M.shape(10))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var selectedAppLeftoversCard: some View {
+        let totalSelected = viewModel.inspectedArtifacts
+            .filter { viewModel.selectedArtifactPaths.contains($0.path) }
+            .reduce(UInt64(0)) { $0 &+ $1.sizeBytes }
+
+        return FlagshipSectionCard(
+            title: viewModel.selectedApp.map { isKo ? "\($0.name) — 8개 영역 잔여물 감사" : "\($0.name) — 8-Area Leftovers" }
+                ?? (isKo ? "앱을 선택하세요" : "Select an App"),
+            icon: "magnifyingglass.circle.fill",
+            tint: FlagshipPalette.secondary,
+            headerTrailing: {
+                Text(CleanerSunburstView.formatBytes(totalSelected))
+                    .font(M.Fonts.metric)
+                    .foregroundStyle(FlagshipPalette.secondary)
+            }
+        ) {
+            if viewModel.inspectedArtifacts.isEmpty {
+                FlagshipEmptyState(
+                    icon: "checkmark.seal.fill",
+                    title: isKo ? "감지된 잔여 파일이 없습니다" : "No Leftovers Detected",
+                    subtitle: isKo ? "Application Support, Caches, Preferences, Logs, HTTPStorages, Saved State, Containers, WebKit 8개 영역을 검사했습니다."
+                        : "Audited all 8 safe Library areas (Group Containers & Documents are strictly protected)."
+                )
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(viewModel.inspectedArtifacts) { art in
+                        let checked = viewModel.selectedArtifactPaths.contains(art.path)
+                        HStack(spacing: 8) {
+                            Button {
+                                if checked { viewModel.selectedArtifactPaths.remove(art.path) }
+                                else { viewModel.selectedArtifactPaths.insert(art.path) }
+                            } label: {
+                                Glyph(checked ? "checkmark.circle.fill" : "circle", 15)
+                                    .foregroundStyle(checked ? FlagshipPalette.primary : M.quiet)
+                            }
+                            .buttonStyle(.plain)
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(art.category)
+                                    .font(M.Fonts.small)
+                                    .foregroundStyle(FlagshipPalette.primary)
+                                Text(art.path)
+                                    .font(M.Fonts.caption)
+                                    .foregroundStyle(M.sub)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer()
+                            Text(CleanerSunburstView.formatBytes(art.sizeBytes))
+                                .font(M.Fonts.metric)
+                                .foregroundStyle(M.ink)
+                            Tool("folder", isKo ? "Finder" : "Reveal", side: 22) {
+                                _ = CleanerAuditBroker.shared.revealPath(art.path)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(M.over, in: M.shape(10))
+                    }
+                }
+
+                HStack {
+                    Text(isKo ? "보호 불변식: Group Containers · 개인 문서 삭제 차단" : "Invariant: Group Containers & Personal Docs blocked")
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(M.quiet)
+                    Spacer()
+                    Primary(
+                        title: isKo ? "선택 잔여물 휴지통 이동" : "Trash Selected Leftovers",
+                        icon: "trash"
+                    ) {
+                        let res = viewModel.trashSelectedArtifacts()
+                        let trashed = (res["trashed"] as? [String])?.count ?? 0
+                        let mb = (res["freed_mb"] as? Double) ?? 0
+                        appState.showToast(isKo ? String(format: "%d건 이동 · %.1f MB 회수", trashed, mb) : String(format: "Moved %d items · %.1f MB", trashed, mb))
+                    }
+                    .disabled(viewModel.selectedArtifactPaths.isEmpty)
+                }
+            }
+        }
+    }
+
+    private var orphansCard: some View {
+        FlagshipSectionCard(
+            title: isKo ? "미설치 앱 고아 잔여물 감사" : "Orphaned Leftovers (Uninstalled Apps)",
+            icon: "doc.questionmark.fill",
+            tint: FlagshipPalette.amber
+        ) {
+            if viewModel.orphanedLeftovers.isEmpty {
+                FlagshipEmptyState(
+                    icon: "checkmark.shield.fill",
+                    title: isKo ? "고아 잔여물이 발견되지 않았습니다" : "No Orphaned Leftovers",
+                    subtitle: isKo ? "설치된 앱과 매칭되지 않는 잔여 폴더가 없습니다." : "All reverse-DNS library entries match installed apps."
+                )
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(viewModel.orphanedLeftovers.prefix(20)) { orphan in
+                        let checked = viewModel.selectedOrphanPaths.contains(orphan.path)
+                        HStack(spacing: 8) {
+                            Button {
+                                if checked { viewModel.selectedOrphanPaths.remove(orphan.path) }
+                                else { viewModel.selectedOrphanPaths.insert(orphan.path) }
+                            } label: {
+                                Glyph(checked ? "checkmark.circle.fill" : "circle", 15)
+                                    .foregroundStyle(checked ? FlagshipPalette.amber : M.quiet)
+                            }
+                            .buttonStyle(.plain)
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(orphan.bundleID)
+                                    .font(M.Fonts.label)
+                                    .foregroundStyle(M.ink)
+                                    .lineLimit(1)
+                                Text("\(orphan.category) · \(orphan.path)")
+                                    .font(M.Fonts.caption)
+                                    .foregroundStyle(M.quiet)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer()
+                            Text(CleanerSunburstView.formatBytes(orphan.sizeBytes))
+                                .font(M.Fonts.metric)
+                                .foregroundStyle(M.ink)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(M.over, in: M.shape(10))
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Primary(
+                        title: isKo ? "선택 고아 파일 휴지통 이동 (\(viewModel.selectedOrphanPaths.count))" : "Trash Selected Orphans (\(viewModel.selectedOrphanPaths.count))",
+                        icon: "trash"
+                    ) {
+                        let res = viewModel.trashSelectedOrphans()
+                        let count = (res["trashed"] as? [String])?.count ?? 0
+                        appState.showToast(isKo ? "고아 항목 \(count)건 휴지통 이동 완료" : "Moved \(count) orphaned items to Trash")
+                    }
+                    .disabled(viewModel.selectedOrphanPaths.isEmpty)
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 3: Developer & System Caches (Safe Guard)
+
+    private var devAndSystemCachesTab: some View {
+        let cachesMB = (viewModel.systemJunkSummary["caches_mb"] as? Double) ?? 0
+        let logsMB = (viewModel.systemJunkSummary["logs_mb"] as? Double) ?? 0
+        let trashMB = (viewModel.systemJunkSummary["trash_mb"] as? Double) ?? 0
+        let derivedMB = (viewModel.systemJunkSummary["derived_mb"] as? Double) ?? 0
+        let selectedDevBytes = viewModel.devCaches
+            .filter { viewModel.selectedDevCacheKinds.contains($0.kind) }
+            .reduce(UInt64(0)) { $0 &+ $1.sizeBytes }
+        let kpiCols = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10), count: compact ? 2 : 4)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: kpiCols, spacing: 10) {
+                FlagshipKPITile(icon: "archivebox.fill", tint: FlagshipPalette.primary, title: isKo ? "사용자 캐시" : "User Caches", value: String(format: "%.1f MB", cachesMB))
+                FlagshipKPITile(icon: "doc.text.fill", tint: FlagshipPalette.secondary, title: isKo ? "시스템 로그" : "Logs", value: String(format: "%.1f MB", logsMB))
+                FlagshipKPITile(icon: "trash.fill", tint: FlagshipPalette.amber, title: isKo ? "휴지통" : "Trash", value: String(format: "%.1f MB", trashMB))
+                FlagshipKPITile(icon: "hammer.fill", tint: FlagshipPalette.indigo, title: "DerivedData", value: String(format: "%.1f MB", derivedMB))
+            }
+
+            FlagshipSectionCard(
+                title: isKo ? "개발자 대용량 캐시 안전 정리 (기본 미선택 가드)" : "Developer Caches (Safe Unselected Default)",
+                icon: "wrench.and.screwdriver.fill",
+                tint: FlagshipPalette.indigo,
+                headerTrailing: {
+                    Tool("arrow.clockwise", isKo ? "다시 스캔" : "Rescan", side: 26) {
+                        viewModel.scanDevAndSystemCachesAsync()
+                    }
+                }
+            ) {
+                HStack(spacing: 8) {
+                    Glyph("exclamationmark.triangle.fill", 13).foregroundStyle(M.warn)
+                    Text(isKo ? "안전 가드: 재생성되는 빌드 캐시는 삭제 시 다음 빌드에서 SSD 재기록이 발생합니다. 필요한 항목만 직접 체크하세요."
+                         : "Safety Guard: Rebuilt caches incur SSD writes on next build. All items default to unchecked.")
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(M.sub)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(M.warn.opacity(0.09), in: M.shape(10))
+
+                if viewModel.devCaches.isEmpty {
+                    FlagshipEmptyState(
+                        icon: "sparkles",
+                        title: isKo ? "정리할 개발자 캐시가 없습니다" : "No Developer Caches Found",
+                        subtitle: isKo ? "Xcode, Homebrew, npm, pnpm, Cargo, Gradle 캐시가 깔끔합니다." : "Xcode, Homebrew, npm, pnpm, Cargo & Gradle caches are clean."
+                    )
+                } else {
+                    VStack(spacing: 6) {
+                        ForEach(viewModel.devCaches) { item in
+                            let checked = viewModel.selectedDevCacheKinds.contains(item.kind)
+                            HStack(spacing: 10) {
+                                Button {
+                                    if checked { viewModel.selectedDevCacheKinds.remove(item.kind) }
+                                    else { viewModel.selectedDevCacheKinds.insert(item.kind) }
+                                } label: {
+                                    Glyph(checked ? "checkmark.circle.fill" : "circle", 16)
+                                        .foregroundStyle(checked ? FlagshipPalette.indigo : M.quiet)
+                                }
+                                .buttonStyle(.plain)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(isKo ? item.titleKo : item.titleEn)
+                                        .font(M.Fonts.body)
+                                        .fontWeight(.medium)
+                                        .foregroundStyle(M.ink)
+                                    Text(isKo ? item.ssdRebuildWarningKo : item.ssdRebuildWarningEn)
+                                        .font(M.Fonts.caption)
+                                        .foregroundStyle(M.sub)
+                                        .lineLimit(2)
+                                }
+                                Spacer()
+                                Text(CleanerSunburstView.formatBytes(item.sizeBytes))
+                                    .font(M.Fonts.metric)
+                                    .foregroundStyle(M.ink)
+                                Tool("folder", "Finder", side: 24) {
+                                    _ = CleanerAuditBroker.shared.revealPath(item.path)
+                                }
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 8)
+                            .background(M.over, in: M.shape(11))
+                        }
+                    }
+
+                    HStack {
+                        Spacer()
+                        Primary(
+                            title: isKo ? "선택 캐시 휴지통 이동 (\(CleanerSunburstView.formatBytes(selectedDevBytes)))"
+                                : "Trash Selected Caches (\(CleanerSunburstView.formatBytes(selectedDevBytes)))",
+                            icon: "trash"
+                        ) {
+                            let rep = viewModel.trashSelectedDevCaches()
+                            appState.showToast(
+                                isKo ? "\(rep.trashed.count)건 이동 · \(CleanerSunburstView.formatBytes(rep.freedBytes)) 회수"
+                                     : "Trashed \(rep.trashed.count) items · Reclaimed \(CleanerSunburstView.formatBytes(rep.freedBytes))"
+                            )
+                        }
+                        .disabled(viewModel.selectedDevCacheKinds.isEmpty)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 4: App Updates (Sparkle / Homebrew Cask) & LaunchAgents
+
+    private var updatesAndLoginTab: some View {
+        let sparkleCount = viewModel.updateEntries.filter { $0.source == .sparkle }.count
+        let caskCount = viewModel.updateEntries.filter { $0.source == .homebrewCask }.count
+        let availCount = viewModel.updateEntries.filter(\.hasUpdate).count
+
+        return VStack(alignment: .leading, spacing: 14) {
+            FlagshipSectionCard(
+                title: isKo ? "설치 앱 업데이트 허브 (Sparkle · Homebrew Cask)" : "Installed App Updates (Sparkle & Homebrew Cask)",
+                icon: "arrow.down.app.fill",
+                tint: FlagshipPalette.primary,
+                headerTrailing: {
+                    HStack(spacing: 8) {
+                        StatusPill(label: "Sparkle \(sparkleCount) · Cask \(caskCount)", tone: .neutral)
+                        Action(
+                            viewModel.isCheckingUpdates ? "hourglass" : "arrow.triangle.2.circlepath",
+                            viewModel.isCheckingUpdates ? (isKo ? "확인 중..." : "Checking...") : (isKo ? "업데이트 일괄 확인" : "Check Updates"),
+                            kind: .primary
+                        ) {
+                            viewModel.checkOnlineUpdatesAsync()
+                        }
+                    }
+                }
+            ) {
+                if availCount > 0 {
+                    StatusPill(
+                        label: isKo ? "업데이트 가능 앱 \(availCount)건 발견" : "\(availCount) updates available",
+                        icon: "sparkles",
+                        tone: .ok
+                    )
+                }
+
+                let tracked = viewModel.updateEntries.filter { $0.source != .localOnly }
+                let displayList = tracked.isEmpty ? Array(viewModel.updateEntries.prefix(12)) : Array(tracked.prefix(20))
+
+                VStack(spacing: 6) {
+                    ForEach(displayList) { entry in
+                        HStack(spacing: 10) {
+                            AppGlyph(bundle: entry.bundleID, size: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(entry.appName)
+                                    .font(M.Fonts.body)
+                                    .fontWeight(.medium)
+                                    .foregroundStyle(M.ink)
+                                Text(entry.source == .sparkle ? "Sparkle Feed" : (entry.source == .homebrewCask ? "Homebrew Cask (\(entry.caskToken ?? ""))" : entry.bundleID))
+                                    .font(M.Fonts.caption)
+                                    .foregroundStyle(M.quiet)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            if let latest = entry.latestVersion, entry.hasUpdate {
+                                StatusPill(label: "v\(entry.currentVersion) -> v\(latest)", tone: .ok)
+                            } else {
+                                Text("v\(entry.currentVersion)")
+                                    .font(M.Fonts.metric)
+                                    .foregroundStyle(M.sub)
+                            }
+                            Tool("folder", "Finder", side: 24) {
+                                _ = CleanerAuditBroker.shared.revealPath(entry.appPath)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(M.over, in: M.shape(10))
+                    }
+                }
+            }
+
+            FlagshipSectionCard(
+                title: isKo ? "로그인 항목 · LaunchAgents 백그라운드 에이전트" : "Login Items & LaunchAgents",
+                icon: "gearshape.2.fill",
+                tint: FlagshipPalette.secondary,
+                headerTrailing: {
+                    StatusPill(label: "\(viewModel.launchAgents.count)\(isKo ? "건" : "")", tone: .neutral)
+                }
+            ) {
+                if viewModel.launchAgents.isEmpty {
+                    FlagshipEmptyState(
+                        icon: "checkmark.circle",
+                        title: isKo ? "등록된 LaunchAgents가 없습니다" : "No LaunchAgents Found",
+                        subtitle: isKo ? "사용자 및 시스템 LaunchAgents 폴더가 비어 있습니다." : "User and system LaunchAgents folders are empty."
+                    )
+                } else {
+                    VStack(spacing: 6) {
+                        ForEach(viewModel.launchAgents.prefix(20)) { agent in
+                            HStack(spacing: 10) {
+                                Glyph(agent.isUserScope ? "person.crop.circle" : "lock.desktopcomputer", 14)
+                                    .foregroundStyle(agent.isDisabled ? M.quiet : FlagshipPalette.secondary)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(agent.label)
+                                        .font(M.Fonts.body)
+                                        .fontWeight(.medium)
+                                        .foregroundStyle(agent.isDisabled ? M.sub : M.ink)
+                                        .lineLimit(1)
+                                    Text(agent.program)
+                                        .font(M.Fonts.caption)
+                                        .foregroundStyle(M.quiet)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer()
+                                if agent.isUserScope {
+                                    Button {
+                                        if viewModel.toggleLaunchAgent(agent) {
+                                            appState.showToast(isKo ? "\(agent.label) 상태 변경됨" : "Updated \(agent.label)")
+                                        }
+                                    } label: {
+                                        ModivSwitch(isOn: !agent.isDisabled)
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    StatusPill(label: isKo ? "시스템 읽기전용" : "System RO", tone: .neutral)
+                                }
+                                Tool("folder", "Finder", side: 24) {
+                                    _ = CleanerAuditBroker.shared.revealPath(agent.plistPath)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(M.over, in: M.shape(10))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func chooseCustomScanFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = isKo ? "이 폴더 스캔" : "Scan Folder"
+        if panel.runModal() == .OK, let url = panel.url {
+            viewModel.startDiskScan(root: url)
+        }
+    }
+}
+
+// MARK: - Popover Compact View (376x590)
+
+struct CleanerPopoverCompactView: View {
+    @ObservedObject var viewModel: CleanerViewModel
+    @ObservedObject var host: PluginHost
+    @ObservedObject var appState: ModivAppState
+
+    private var isKo: Bool { appState.lang == .ko }
+
+    var body: some View {
+        let cap = DiskMapScanner.shared.volumeCapacity(for: "/")
+        let totalGB = Double(cap.totalBytes) / 1_073_741_824.0
+        let freeGB = Double(cap.availableBytes) / 1_073_741_824.0
+        let usedPct = totalGB > 0 ? min(100, max(0, ((totalGB - freeGB) / totalGB) * 100.0)) : 0
+        let reclaimMB = (viewModel.systemJunkSummary["total_mb"] as? Double) ?? 0
+
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Glyph("internaldrive.fill", 13).foregroundStyle(FlagshipPalette.primary)
+                        Text(isKo ? "시동 볼륨 여유 공간" : "Startup Volume Free")
+                            .font(M.Fonts.label).fontWeight(.semibold).foregroundStyle(M.ink)
+                        Spacer()
+                        Text(String(format: "%.1f GB", freeGB))
+                            .font(M.Fonts.metric).foregroundStyle(FlagshipPalette.primary)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(M.over)
+                            Capsule()
+                                .fill(usedPct > 88 ? M.danger : FlagshipPalette.primary)
+                                .frame(width: max(6, geo.size.width * (usedPct / 100.0)))
+                        }
+                    }
+                    .frame(height: 8)
+                    Text(String(format: "%.0f%% %@ / %.0f GB", usedPct, isKo ? "사용 중" : "used", totalGB))
+                        .font(M.Fonts.caption.monospacedDigit())
+                        .foregroundStyle(M.sub)
+                }
+                .padding(12)
+                .background(M.cell, in: M.shape(14))
+
+                FlagshipMetricRow(
+                    label: isKo ? "회수 가능 캐시·로그" : "Reclaimable Junk",
+                    value: String(format: "%.1f MB", reclaimMB),
+                    icon: "sparkles",
+                    tint: FlagshipPalette.secondary
+                )
+
+                FlagshipToggleRow(
+                    icon: "bin.xmark.fill",
+                    tint: FlagshipPalette.primary,
+                    title: isKo ? "휴지통 Sentinel 감시" : "Trash Sentinel",
+                    isOn: Binding(
+                        get: { viewModel.sentinelEnabled },
+                        set: { viewModel.setSentinelEnabled($0) }
+                    )
+                )
+
+                if let ev = viewModel.sentinelEvents.first {
+                    HStack(spacing: 8) {
+                        Glyph("exclamationmark.circle.fill", 13).foregroundStyle(M.warn)
+                        Text("\(ev.appName): \(CleanerSunburstView.formatBytes(ev.totalLeftoverBytes))")
+                            .font(M.Fonts.caption.monospacedDigit())
+                            .foregroundStyle(M.ink)
+                            .lineLimit(1)
+                        Spacer()
+                        Action("trash", isKo ? "정리" : "Clean", kind: .selected) {
+                            _ = viewModel.trashSentinelLeftovers(ev)
+                        }
+                    }
+                    .padding(10)
+                    .background(M.warn.opacity(0.10), in: M.shape(12))
+                }
+
+                Action("arrow.clockwise", isKo ? "캐시·개발자 용량 다시 스캔" : "Rescan Junk & Dev Caches", kind: .primary, expand: true) {
+                    viewModel.scanDevAndSystemCachesAsync()
+                }
+            }
+        }
+        .onAppear { viewModel.onStudioAppear(host: host) }
+    }
+}

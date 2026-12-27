@@ -1,0 +1,63 @@
+# macOS & Editor
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Swift & Xcode Build Artifacts
+.build/
+.swiftpm/
+Packages/
+Package.pins
+Package.resolved
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Rust Build Artifacts
+rust/target/
+**/target/
+
+# Local App Bundles & Release Archives
+Modiv-Dev.app/
+*.app/
+*.dmg
+*.pkg
+*.zip
+*.tar.gz
+
+# AI / Local Scratch & Temp Outputs
+.ai/
+*.log
+
+# Cloudflare Worker / Node
+marketplace-worker/node_modules/
+marketplace-worker/.wrangler/
+marketplace-worker/.dev.vars
+node_modules/
+
+# Secrets & Certificates (Never Commit)
+.env
+.env.*
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.key
+*.pem
+*.secret

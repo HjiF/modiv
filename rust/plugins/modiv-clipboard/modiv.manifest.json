@@ -1,0 +1,41 @@
+{
+  "id": "modiv.clipboard",
+  "name": "Modiv Clipboard",
+  "version": "0.1.0",
+  "capabilities": [
+    "cap:clipboard.readwrite",
+    "cap:hotkey.global"
+  ],
+  "network_policy": [],
+  "resource_limits": {
+    "max_memory_mb": 16,
+    "max_fuel": 5000000,
+    "timeout_ms": 500
+  },
+  "surfaces": [
+    "menubar_pill",
+    "command_bar",
+    "hub_card"
+  ],
+  "preferences": [
+    {
+      "key": "pure_paste",
+      "label": "Pure Paste (strip formatting)",
+      "kind": "boolean",
+      "default": true
+    },
+    {
+      "key": "max_history",
+      "label": "Maximum history entries",
+      "kind": "integer",
+      "default": 200
+    },
+    {
+      "key": "ignore_password_managers",
+      "label": "Ignore password managers",
+      "kind": "boolean",
+      "default": true
+    }
+  ],
+  "sha256_pin": "509048c13b2bbf867afcd3244a92baeaa52a2b5df8a9f5c750d6ce20eda21a85"
+}

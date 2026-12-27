@@ -1,0 +1,4 @@
+module CModivRuntime {
+    header "../../rust/modiv-runtime/include/modiv_runtime.h"
+    export *
+}

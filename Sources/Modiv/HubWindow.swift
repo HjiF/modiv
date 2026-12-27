@@ -1,0 +1,812 @@
+import AppKit
+import ModivBrokers
+import ModivCore
+import SwiftUI
+
+/// macOS 26 Tahoe 단일 통합 글래스 사이드바 + 풀블리드 네이티브 캔버스 셸.
+struct HubView: View {
+    @ObservedObject var host: PluginHost
+    @ObservedObject var appState: ModivAppState
+    var initialAIDraft: GeneratedPluginDraft? = nil
+    var embedTopBar: Bool = false
+    var onCopyPlain: (String) -> Void = { _ in }
+    var onOpenPalette: () -> Void = {}
+
+    @State private var selectedClipID: String?
+    @State private var hoveredSidebarKey: String?
+    @State private var toolFilterQuery: String = ""
+    @State private var showToolFilter: Bool = false
+    @State private var groupByCategory: Bool = false
+    @State private var collapsedCategories: Set<String> = []
+
+    private var isKo: Bool { appState.lang == .ko }
+
+    private var installedSorted: [InstalledPluginRecord] {
+        Array(host.installedPlugins.values).sorted { a, b in
+            let fa = host.isFavorite(a.id)
+            let fb = host.isFavorite(b.id)
+            if fa != fb { return fa }
+            let na = L10n.localizedModuleMeta(id: a.id, lang: appState.lang, fallback: a.manifest).name
+            let nb = L10n.localizedModuleMeta(id: b.id, lang: appState.lang, fallback: b.manifest).name
+            return na < nb
+        }
+    }
+
+    private var filteredTools: [InstalledPluginRecord] {
+        let q = toolFilterQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return installedSorted }
+        return installedSorted.filter { rec in
+            let meta = L10n.localizedModuleMeta(id: rec.id, lang: appState.lang, fallback: rec.manifest)
+            return meta.name.lowercased().contains(q)
+                || meta.category.lowercased().contains(q)
+                || meta.subtitle.lowercased().contains(q)
+                || rec.id.lowercased().contains(q)
+        }
+    }
+
+    private var toolsGroupedByCategory: [(category: String, items: [InstalledPluginRecord])] {
+        var map: [String: [InstalledPluginRecord]] = [:]
+        for rec in filteredTools {
+            let meta = L10n.localizedModuleMeta(id: rec.id, lang: appState.lang, fallback: rec.manifest)
+            map[meta.category, default: []].append(rec)
+        }
+        return map.keys.sorted().map { ($0, map[$0] ?? []) }
+    }
+
+    private var shouldGroupSidebarTools: Bool {
+        groupByCategory || installedSorted.count >= 6
+    }
+
+    private var activeRecord: InstalledPluginRecord? {
+        host.installedPlugins[appState.activePluginID] ?? installedSorted.first
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let w = max(320, proxy.size.width)
+            let h = max(320, proxy.size.height)
+            let showSideRail = w >= 760 && appState.sidebarVisible
+            let sidebarWidth: CGFloat = w >= 1080 ? 236 : 206
+            let mainWidth = max(300, showSideRail ? (w - sidebarWidth - 20) : w)
+
+            ZStack(alignment: .top) {
+                // 깔끔한 메인 풀블리드 캔버스 (포커스/비포커스 불변의 고대비 베이스)
+                M.canvas
+                    .frame(width: w, height: h)
+
+                if showSideRail {
+                    HStack(spacing: 0) {
+                        // 좌측 플로팅 macOS Tahoe Liquid Glass 사이드바
+                        sidebarView
+                            .frame(width: sidebarWidth)
+                            .padding(.top, embedTopBar ? 12 : 52)
+                            .padding(.leading, 10)
+                            .padding(.bottom, 10)
+                            .padding(.trailing, 4)
+
+                        // 우측 풀블리드 메인 캔버스 (애니메이션 없는 1프레임 즉시 전환 + 상단 타이틀바 침범 원천 차단)
+                        VStack(spacing: 0) {
+                            Color.clear.frame(height: embedTopBar ? 12 : 52)
+                            mainCanvas(width: mainWidth)
+                                .transaction { $0.animation = nil }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .clipped()
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .frame(width: w, height: h)
+                } else {
+                    // 소형 창 (< 760pt) 또는 사이드바 숨김 시 상단 컴팩트 내비게이션 + 풀블리드 본문
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: embedTopBar ? 10 : 52)
+                        compactNavBar
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 6)
+                        mainCanvas(width: w)
+                            .transaction { $0.animation = nil }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                    }
+                    .frame(width: w, height: h, alignment: .top)
+                }
+
+                if let toast = appState.toastMessage {
+                    VStack {
+                        Spacer()
+                        FloatingToast(
+                            message: toast,
+                            actionLabel: appState.toastActionLabel,
+                            onAction: {
+                                let act = appState.toastAction
+                                appState.dismissToast()
+                                act?()
+                            },
+                            onDismiss: { appState.dismissToast() }
+                        )
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 22)
+                    }
+                    .frame(width: w, height: h)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .frame(width: w, height: h)
+            .clipped()
+            .onAppear {
+                appState.updateWindowSize(width: w, height: h)
+                syncForegroundScheduler()
+            }
+            .onChange(of: proxy.size) { _, newSize in
+                appState.updateWindowSize(width: newSize.width, height: newSize.height)
+            }
+            .onChange(of: appState.selectedTab) { _, _ in
+                syncForegroundScheduler()
+            }
+            .onChange(of: appState.activePluginID) { _, _ in
+                syncForegroundScheduler()
+            }
+        }
+        .foregroundStyle(M.ink)
+        .environment(\.colorScheme, appState.resolvedColorScheme)
+        .environment(\.savingMemory, appState.savingMemory)
+        .ignoresSafeArea()
+    }
+
+    // MARK: - Unified macOS Tahoe Liquid Glass Sidebar
+
+    private var sidebarView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // 빠른 검색 트리거
+            Button {
+                onOpenPalette()
+            } label: {
+                HStack(spacing: 7) {
+                    Glyph("magnifyingglass", 12).foregroundStyle(M.sub)
+                    Text(appState.t("sidebar.search_hint"))
+                        .font(M.Fonts.label)
+                        .foregroundStyle(M.sub)
+                    Spacer()
+                    KeyCap(label: "⌘K")
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(M.over, in: M.shape(10))
+            }
+            .buttonStyle(.plain)
+
+            // 섹션 1: 탐색
+            VStack(alignment: .leading, spacing: 3) {
+                Text(appState.t("sidebar.explore"))
+                    .font(M.Fonts.caption)
+                    .foregroundStyle(M.quiet)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 2)
+
+                sidebarNavRow(tab: .home, badge: nil)
+                sidebarNavRow(tab: .marketplace, badge: "\(host.marketplaceEntries.count)")
+                sidebarNavRow(tab: .aiStudio, badge: nil)
+                sidebarNavRow(tab: .vault, badge: nil)
+            }
+
+            // 섹션 2: 내 도구 (즐겨찾기 + 인라인 필터 + 카테고리 그룹화 — 60개 설치 시에도 1클릭 접근)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    Text(appState.t("sidebar.my_tools"))
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(M.quiet)
+                    Text("\(installedSorted.count)")
+                        .font(M.Fonts.caption.monospacedDigit())
+                        .foregroundStyle(M.quiet)
+                    Spacer()
+                    if installedSorted.count >= 2 {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                showToolFilter.toggle()
+                                if !showToolFilter { toolFilterQuery = "" }
+                            }
+                        } label: {
+                            Glyph("magnifyingglass", 10.5)
+                                .foregroundStyle(showToolFilter || !toolFilterQuery.isEmpty ? M.accent : M.quiet)
+                                .frame(width: 22, height: 22)
+                                .background(showToolFilter ? M.accent.opacity(0.14) : Color.clear, in: M.shape(6))
+                        }
+                        .buttonStyle(.plain)
+                        .help(isKo ? "내 도구 빠른 검색" : "Filter My Tools")
+
+                        Button {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                groupByCategory.toggle()
+                            }
+                        } label: {
+                            Glyph(shouldGroupSidebarTools ? "folder.fill" : "list.bullet", 10.5)
+                                .foregroundStyle(shouldGroupSidebarTools ? M.accent : M.quiet)
+                                .frame(width: 22, height: 22)
+                                .background(shouldGroupSidebarTools ? M.accent.opacity(0.14) : Color.clear, in: M.shape(6))
+                        }
+                        .buttonStyle(.plain)
+                        .help(isKo ? "카테고리별 보기 전환" : "Group by Category")
+                    }
+                }
+                .padding(.horizontal, 8)
+
+                if showToolFilter || installedSorted.count >= 8 {
+                    HStack(spacing: 5) {
+                        Glyph("line.3.horizontal.decrease", 10).foregroundStyle(M.quiet)
+                        TextField(isKo ? "도구 필터..." : "Filter tools...", text: $toolFilterQuery)
+                            .textFieldStyle(.plain)
+                            .font(M.Fonts.caption)
+                            .foregroundStyle(M.ink)
+                        if !toolFilterQuery.isEmpty {
+                            Button { toolFilterQuery = "" } label: {
+                                Glyph("xmark.circle.fill", 10.5).foregroundStyle(M.quiet)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(M.over, in: M.shape(8))
+                }
+
+                if installedSorted.isEmpty {
+                    Button {
+                        appState.selectedTab = .marketplace
+                    } label: {
+                        HStack(spacing: 8) {
+                            Glyph("plus.circle.fill", 14).foregroundStyle(M.accent)
+                            Text(appState.t("common.add_tool"))
+                                .font(M.Fonts.label)
+                                .foregroundStyle(M.accent)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 34)
+                        .background(M.accent.opacity(0.10), in: M.shape(10))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if shouldGroupSidebarTools && toolFilterQuery.isEmpty {
+                                let favs = filteredTools.filter { host.isFavorite($0.id) }
+                                if !favs.isEmpty {
+                                    Text(isKo ? "즐겨찾기" : "Favorites")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(M.warn)
+                                        .padding(.horizontal, 8)
+                                        .padding(.top, 2)
+                                    ForEach(favs) { rec in
+                                        sidebarModuleRow(rec)
+                                    }
+                                }
+                                ForEach(toolsGroupedByCategory, id: \.category) { group in
+                                    let collapsed = collapsedCategories.contains(group.category)
+                                    Button {
+                                        withAnimation(.easeOut(duration: 0.14)) {
+                                            if collapsed { collapsedCategories.remove(group.category) }
+                                            else { collapsedCategories.insert(group.category) }
+                                        }
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Glyph(collapsed ? "chevron.right" : "chevron.down", 8.5)
+                                                .foregroundStyle(M.quiet)
+                                                .frame(width: 10)
+                                            Circle()
+                                                .fill(M.categoryTint(group.category))
+                                                .frame(width: 6, height: 6)
+                                            Text(group.category)
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                                .foregroundStyle(M.sub)
+                                            Spacer()
+                                            Text("\(group.items.count)")
+                                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                                .foregroundStyle(M.quiet)
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if !collapsed {
+                                        ForEach(group.items) { rec in
+                                            sidebarModuleRow(rec)
+                                        }
+                                    }
+                                }
+                            } else {
+                                ForEach(filteredTools) { rec in
+                                    sidebarModuleRow(rec)
+                                }
+                            }
+                        }
+                    }
+                    .clipped()
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+
+            // 하단 고정: 설정 + 청정 상태
+            VStack(spacing: 6) {
+                sidebarNavRow(tab: .settings, badge: nil)
+                HStack(spacing: 6) {
+                    Glyph("checkmark.shield.fill", 11).foregroundStyle(M.accent)
+                    Text(appState.t("common.clean"))
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(M.sub)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(M.over, in: M.shape(8))
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .crystal(.sidebar, 18)
+    }
+
+    private func sidebarNavRow(tab: HubTab, badge: String?) -> some View {
+        let active = appState.selectedTab == tab
+        let rowKey = "nav.\(tab.rawValue)"
+        let hovered = hoveredSidebarKey == rowKey
+        return Button {
+            if appState.selectedTab != tab {
+                appState.selectedTab = tab
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Capsule()
+                    .fill(M.accent)
+                    .frame(width: 3.5, height: 18)
+                    .opacity(active ? 1 : 0)
+
+                Glyph(tab.icon, 13.5)
+                    .foregroundStyle(active ? M.selectedInk : M.sub)
+                    .frame(width: 19)
+
+                Text(tab.title(lang: appState.lang))
+                    .font(M.Fonts.body)
+                    .fontWeight(active ? .bold : .medium)
+                    .foregroundStyle(active ? M.selectedInk : M.ink.opacity(0.84))
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if let badge {
+                    Text(badge)
+                        .font(M.Fonts.caption.monospacedDigit())
+                        .fontWeight(active ? .semibold : .medium)
+                        .foregroundStyle(active ? M.selectedInk : M.sub)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(active ? M.selectedInk.opacity(0.16) : M.over, in: Capsule())
+                }
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, 9)
+            .frame(height: 34)
+            .background(active ? M.selectedRow : (hovered ? M.hoverRow : Color.clear), in: M.shape(10))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isOver in
+            if isOver { hoveredSidebarKey = rowKey }
+            else if hoveredSidebarKey == rowKey { hoveredSidebarKey = nil }
+        }
+    }
+
+    private func sidebarModuleRow(_ rec: InstalledPluginRecord) -> some View {
+        let isSelected = appState.selectedTab == .modules && activeRecord?.id == rec.id
+        let rowKey = "mod.\(rec.id)"
+        let hovered = hoveredSidebarKey == rowKey
+        let meta = L10n.localizedModuleMeta(id: rec.id, lang: appState.lang, fallback: rec.manifest)
+        let tint = M.categoryTint(rec.manifest.category)
+        let pinned = host.isPinnedToMenuBar(rec.id)
+        let fav = host.isFavorite(rec.id)
+        let hasUpdate = host.availableUpdates[rec.id] != nil
+        return HStack(spacing: 7) {
+            Capsule()
+                .fill(M.accent)
+                .frame(width: 3.5, height: 20)
+                .opacity(isSelected ? 1 : 0)
+
+            Glyph(rec.manifest.iconSymbol, 13)
+                .foregroundStyle(isSelected ? M.selectedInk : tint)
+                .frame(width: 26, height: 26)
+                .background(isSelected ? M.selectedInk.opacity(0.18) : tint.opacity(0.14), in: M.shape(7))
+
+            Text(meta.name)
+                .font(M.Fonts.label)
+                .fontWeight(isSelected ? .bold : .medium)
+                .foregroundStyle(isSelected ? M.selectedInk : M.ink.opacity(0.88))
+                .lineLimit(1)
+
+            Spacer(minLength: 2)
+
+            if hasUpdate {
+                Circle().fill(M.ok).frame(width: 6, height: 6)
+            }
+            if fav {
+                Glyph("star.fill", 9.5).foregroundStyle(M.warn)
+            }
+            if pinned {
+                Glyph("pin.fill", 9.5)
+                    .foregroundStyle(isSelected ? M.selectedInk : M.accent)
+            }
+
+            Options(label: meta.name, icon: "ellipsis") {
+                Button(fav
+                       ? (isKo ? "즐겨찾기 해제" : "Unfavorite")
+                       : (isKo ? "즐겨찾기 상단 고정" : "Pin to Favorites")) {
+                    host.toggleFavorite(pluginID: rec.id)
+                }
+                Button(pinned
+                       ? (isKo ? "상태바 고정 해제" : "Unpin from Menu Bar")
+                       : (isKo ? "상태바에 표시" : "Show in Menu Bar")) {
+                    host.toggleMenuBarPin(pluginID: rec.id)
+                }
+                if hasUpdate {
+                    Button(isKo ? "최신 버전으로 업데이트" : "Update to Latest") {
+                        _ = try? host.updatePlugin(pluginID: rec.id)
+                        appState.showToast(isKo ? "\(meta.name) 업데이트 완료" : "Updated \(meta.name)")
+                    }
+                }
+                Button(rec.state == .active ? appState.t("common.pause") : appState.t("common.resume")) {
+                    host.toggleRestrictedMode(pluginID: rec.id)
+                }
+                Button(appState.t("hub.backup_and_purge")) {
+                    purgePlugin(rec.id, backup: true)
+                }
+                Button(appState.t("hub.purge_zero_byte"), role: .destructive) {
+                    purgePlugin(rec.id, backup: false)
+                }
+            }
+            .foregroundStyle(isSelected ? M.selectedInk : M.sub)
+        }
+        .padding(.leading, 4)
+        .padding(.trailing, 8)
+        .frame(height: 36)
+        .background(isSelected ? M.selectedRow : (hovered ? M.hoverRow : Color.clear), in: M.shape(10))
+        .contentShape(Rectangle())
+        .onHover { isOver in
+            if isOver { hoveredSidebarKey = rowKey }
+            else if hoveredSidebarKey == rowKey { hoveredSidebarKey = nil }
+        }
+        .onTapGesture {
+            if appState.activePluginID != rec.id {
+                appState.activePluginID = rec.id
+            }
+            if appState.selectedTab != .modules {
+                appState.selectedTab = .modules
+            }
+        }
+    }
+
+    // MARK: - Compact Top Navigation (< 760pt — 가로 휠 없이 일반 마우스 100% 클릭 접근)
+
+    private var compactNavBar: some View {
+        HStack(spacing: 6) {
+            ForEach([HubTab.home, .marketplace, .aiStudio, .vault, .settings]) { tab in
+                let active = appState.selectedTab == tab
+                Button {
+                    appState.selectedTab = tab
+                } label: {
+                    HStack(spacing: 5) {
+                        Glyph(tab.icon, 12)
+                        Text(compactTabTitle(tab))
+                            .font(M.Fonts.label)
+                            .fontWeight(active ? .semibold : .medium)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .foregroundStyle(active ? M.selectedInk : M.sub)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(active ? M.selectedRow : M.card, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer(minLength: 4)
+
+            // 설치된 모든 도구를 카테고리별 네이티브 메뉴로 즉시 선택 (가로 스크롤 제로!)
+            Menu {
+                let favs = installedSorted.filter { host.isFavorite($0.id) }
+                if !favs.isEmpty {
+                    Section(isKo ? "즐겨찾기" : "Favorites") {
+                        ForEach(favs) { rec in
+                            let meta = L10n.localizedModuleMeta(id: rec.id, lang: appState.lang, fallback: rec.manifest)
+                            Button {
+                                appState.activePluginID = rec.id
+                                appState.selectedTab = .modules
+                            } label: {
+                                Label(meta.name, systemImage: rec.manifest.iconSymbol)
+                            }
+                        }
+                    }
+                }
+                ForEach(toolsGroupedByCategory, id: \.category) { group in
+                    Section(group.category) {
+                        ForEach(group.items) { rec in
+                            let meta = L10n.localizedModuleMeta(id: rec.id, lang: appState.lang, fallback: rec.manifest)
+                            Button {
+                                appState.activePluginID = rec.id
+                                appState.selectedTab = .modules
+                            } label: {
+                                Label(meta.name, systemImage: rec.manifest.iconSymbol)
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Button {
+                    appState.selectedTab = .marketplace
+                } label: {
+                    Label(isKo ? "스토어에서 도구 추가..." : "Add tools from Store...", systemImage: "plus.circle")
+                }
+            } label: {
+                let activeName: String = {
+                    if appState.selectedTab == .modules, let rec = activeRecord {
+                        return L10n.localizedModuleMeta(id: rec.id, lang: appState.lang, fallback: rec.manifest).name
+                    }
+                    return (isKo ? "내 도구 " : "My Tools ") + "(\(installedSorted.count))"
+                }()
+                HStack(spacing: 5) {
+                    Glyph("square.grid.2x2.fill", 11.5)
+                    Text(activeName)
+                        .font(M.Fonts.label)
+                        .fontWeight(.semibold)
+                        .lineLimit(1)
+                    Glyph("chevron.down", 9.5)
+                }
+                .foregroundStyle(appState.selectedTab == .modules ? M.selectedInk : M.ink)
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .background(appState.selectedTab == .modules ? M.selectedRow : M.card, in: Capsule())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func compactTabTitle(_ tab: HubTab) -> String {
+        switch tab {
+        case .home: return isKo ? "홈" : "Home"
+        case .marketplace: return isKo ? "스토어" : "Store"
+        case .aiStudio: return isKo ? "AI" : "AI"
+        case .vault: return isKo ? "정리" : "Stats"
+        case .settings: return isKo ? "설정" : "Settings"
+        case .modules: return isKo ? "도구" : "Tools"
+        }
+    }
+
+    // MARK: - Right Main Canvas
+
+    @ViewBuilder private func mainCanvas(width: CGFloat) -> some View {
+        switch appState.selectedTab {
+        case .home:
+            HomeView(host: host, appState: appState, availableWidth: width, onOpenPalette: onOpenPalette)
+        case .modules:
+            activeModuleWorkspace(availableWidth: width)
+        case .marketplace:
+            MarketplaceView(host: host, appState: appState, availableWidth: width)
+        case .aiStudio:
+            AIStudioView(host: host, appState: appState, initialDraft: initialAIDraft, availableWidth: width)
+        case .vault:
+            VaultAuditView(host: host, appState: appState, availableWidth: width)
+        case .settings:
+            SettingsView(host: host, appState: appState, availableWidth: width, onCopyPlain: onCopyPlain)
+        }
+    }
+
+    private func activeModuleWorkspace(availableWidth: CGFloat) -> some View {
+        let hPad: CGFloat = availableWidth < 660 ? 14 : 26
+        let compact = availableWidth < 660
+        return VStack(alignment: .leading, spacing: 16) {
+            if let rec = activeRecord {
+                let meta = L10n.localizedModuleMeta(id: rec.id, lang: appState.lang, fallback: rec.manifest)
+                let tint = M.categoryTint(rec.manifest.category)
+                let pinned = host.isPinnedToMenuBar(rec.id)
+
+                HStack(spacing: 12) {
+                    Glyph(rec.manifest.iconSymbol, 19)
+                        .foregroundStyle(tint)
+                        .frame(width: 42, height: 42)
+                        .background(tint.opacity(0.14), in: M.shape(12))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 7) {
+                            Text(meta.name)
+                                .font(.system(size: 19, weight: .bold))
+                                .tracking(-0.3)
+                                .lineLimit(1)
+                            if rec.manifest.runtimeKind == .nativeFlagship {
+                                StatusPill(
+                                    label: L10n.t("runtime.native_flagship", lang: appState.lang),
+                                    icon: "bolt.fill",
+                                    tone: .accent
+                                )
+                            }
+                            Text("v\(rec.manifest.version)")
+                                .font(M.Fonts.caption.monospacedDigit())
+                                .foregroundStyle(M.quiet)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(M.over, in: Capsule())
+                        }
+                        Text(meta.subtitle)
+                            .font(M.Fonts.label)
+                            .foregroundStyle(M.sub)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    if let upd = host.availableUpdates[rec.id] {
+                        Button {
+                            _ = try? host.updatePlugin(pluginID: rec.id)
+                            appState.showToast(isKo ? "\(meta.name) v\(upd.latestVersion) 업데이트 완료" : "Updated to v\(upd.latestVersion)")
+                        } label: {
+                            StatusPill(
+                                label: isKo ? "업데이트 v\(upd.latestVersion)" : "Update v\(upd.latestVersion)",
+                                icon: "arrow.down.circle.fill",
+                                tone: .ok
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Tool(
+                        host.isFavorite(rec.id) ? "star.fill" : "star",
+                        host.isFavorite(rec.id) ? (isKo ? "즐겨찾기 해제" : "Unfavorite") : (isKo ? "즐겨찾기" : "Favorite"),
+                        selected: host.isFavorite(rec.id),
+                        side: 28
+                    ) {
+                        host.toggleFavorite(pluginID: rec.id)
+                    }
+
+                    Button {
+                        host.toggleMenuBarPin(pluginID: rec.id)
+                        appState.showToast(
+                            host.isPinnedToMenuBar(rec.id)
+                                ? (appState.lang == .ko ? "\(meta.name) 상태바에 고정됨" : "\(meta.name) pinned to menu bar")
+                                : (appState.lang == .ko ? "상태바 고정 해제됨" : "Unpinned from menu bar")
+                        )
+                    } label: {
+                        StatusPill(
+                            label: pinned
+                                ? (appState.lang == .ko ? "상태바 고정됨" : "In Menu Bar")
+                                : (appState.lang == .ko ? "상태바 표시" : "Pin to Bar"),
+                            icon: pinned ? "pin.fill" : "menubar.rectangle",
+                            tone: pinned ? .accent : .neutral
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    if rec.id == OfficialCatalog.clipboardID {
+                        Button {
+                            host.togglePurePaste()
+                        } label: {
+                            StatusPill(
+                                label: host.purePasteEnabled
+                                    ? appState.t("popover.pure_paste_on")
+                                    : appState.t("popover.pure_paste_off"),
+                                icon: "doc.plaintext",
+                                tone: host.purePasteEnabled ? .ok : .neutral
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Options(label: meta.name, icon: "ellipsis") {
+                        Button(rec.state == .active ? appState.t("common.pause") : appState.t("common.resume")) {
+                            host.toggleRestrictedMode(pluginID: rec.id)
+                        }
+                        Button(appState.t("hub.backup_and_purge")) {
+                            purgePlugin(rec.id, backup: true)
+                        }
+                        Button(appState.t("hub.purge_zero_byte"), role: .destructive) {
+                            purgePlugin(rec.id, backup: false)
+                        }
+                    }
+                }
+                .padding(16)
+                .elevatedCard(18)
+
+                if rec.state == .restricted {
+                    VStack(spacing: 12) {
+                        Glyph("pause.circle", 30).foregroundStyle(M.sub)
+                        Text(appState.t("common.paused"))
+                            .font(M.Fonts.title)
+                        Primary(title: appState.t("common.resume"), icon: "play.fill") {
+                            host.toggleRestrictedMode(pluginID: rec.id)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .elevatedCard(18)
+                } else if rec.manifest.runtimeKind == .nativeFlagship {
+                    FlagshipStudioRouter.shared.hubView(
+                        for: rec.id,
+                        host: host,
+                        appState: appState,
+                        availableWidth: availableWidth - hPad * 2
+                    )
+                    .id(rec.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else if let tree = host.activeTrees[rec.id] {
+                    NativeReconcilerView(
+                        tree: tree,
+                        selectedItemID: $selectedClipID,
+                        compact: compact
+                    ) { actionID, payload in
+                        if actionID == "copy_item", let text = payload["text"]?.stringValue {
+                            onCopyPlain(text)
+                            appState.showToast(appState.t("common.copied"))
+                        }
+                        _ = try? host.dispatchAction(
+                            pluginID: rec.id,
+                            actionID: actionID,
+                            payload: payload,
+                            surface: .commandBar
+                        )
+                    }
+                    .id(rec.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else {
+                    VStack(spacing: 12) {
+                        Glyph("pause.circle", 30).foregroundStyle(M.sub)
+                        Text(appState.t("common.paused"))
+                            .font(M.Fonts.title)
+                        Primary(title: appState.t("common.resume"), icon: "play.fill") {
+                            host.toggleRestrictedMode(pluginID: rec.id)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .elevatedCard(18)
+                }
+            } else {
+                VStack(spacing: 14) {
+                    Glyph("square.grid.2x2", 34).foregroundStyle(M.quiet)
+                    Text(appState.t("hub.empty_title"))
+                        .font(M.Fonts.heading)
+                    Text(appState.t("hub.empty_subtitle"))
+                        .font(M.Fonts.body)
+                        .foregroundStyle(M.sub)
+                    Primary(title: appState.t("home.browse_store"), icon: "bag.fill") {
+                        appState.selectedTab = .marketplace
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .elevatedCard(20)
+            }
+        }
+        .padding(.horizontal, hPad)
+        .padding(.top, 0)
+        .padding(.bottom, 18)
+        .frame(maxWidth: 1080, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func syncForegroundScheduler() {
+        if appState.selectedTab == .modules, let rec = activeRecord, rec.state == .active {
+            DemandDrivenScheduler.shared.setActiveForegroundOwner(rec.id)
+        } else {
+            DemandDrivenScheduler.shared.setActiveForegroundOwner(nil)
+        }
+    }
+
+    private func purgePlugin(_ pluginID: String, backup: Bool) {
+        do {
+            let report = try host.purgePlugin(pluginID: pluginID, backupBeforeDelete: backup)
+            appState.showToast("\(appState.t("common.zero_byte")): \(report.totalRemainingBytes) Bytes")
+            if host.installedPlugins.isEmpty {
+                appState.selectedTab = .home
+            }
+        } catch {
+            appState.showToast(error.localizedDescription)
+        }
+    }
+}

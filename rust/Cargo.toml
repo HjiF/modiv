@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "modiv-runtime",
+    "plugins/modiv-clipboard",
+]
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true

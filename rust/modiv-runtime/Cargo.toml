@@ -1,0 +1,22 @@
+[package]
+name = "modiv-runtime"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "modiv_runtime"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+aes-gcm = "0.10"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+hex = "0.4"
+rand_core = { version = "0.6", features = ["getrandom"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+wasmi = "0.40"
+
+[dev-dependencies]
+wat = "1"

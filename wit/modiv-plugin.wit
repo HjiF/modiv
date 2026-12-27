@@ -1,0 +1,101 @@
+package modiv:plugin@0.1.0;
+
+interface types {
+    enum capability {
+        clipboard-readwrite,
+        hotkey-global,
+        vault-kv,
+        notification,
+        filesystem-scoped,
+        network-scoped,
+    }
+
+    enum surface {
+        menubar-pill,
+        command-bar,
+        hub-card,
+    }
+
+    record resource-limits {
+        max-memory-mb: u32,
+        max-fuel: u64,
+        timeout-ms: u32,
+    }
+
+    record preference-field {
+        key: string,
+        label: string,
+        kind: string,
+        default-json: string,
+    }
+
+    record manifest {
+        id: string,
+        name: string,
+        version: string,
+        capabilities: list<string>,
+        network-policy: list<string>,
+        resource-limits: resource-limits,
+        surfaces: list<string>,
+        preferences: list<preference-field>,
+    }
+
+    record render-tree {
+        version: u32,
+        surface: string,
+        root-json: string,
+    }
+
+    record json-patch-op {
+        op: string,
+        path: string,
+        value-json: option<string>,
+    }
+
+    record json-patch {
+        ops: list<json-patch-op>,
+    }
+
+    record action {
+        action-id: string,
+        payload-json: string,
+    }
+
+    record clipboard-event {
+        kind: string,
+        text: option<string>,
+        plain-text: option<string>,
+        source-app: option<string>,
+        pasteboard-types: list<string>,
+        timestamp-ms: u64,
+    }
+}
+
+interface host-vault-kv {
+    get: func(key: string) -> result<option<string>, string>;
+    set: func(key: string, value: string) -> result<_, string>;
+    delete: func(key: string) -> result<_, string>;
+}
+
+interface host-clipboard {
+    write-text: func(text: string, plain-only: bool) -> result<_, string>;
+}
+
+interface host-hotkey {
+    register: func(shortcut: string, action-id: string) -> result<_, string>;
+}
+
+interface plugin-lifecycle {
+    use types.{action, clipboard-event, render-tree};
+
+    render: func(surface: string, context-json: string) -> result<render-tree, string>;
+    dispatch-action: func(act: action) -> result<render-tree, string>;
+    on-clipboard-event: func(evt: clipboard-event) -> result<render-tree, string>;
+}
+
+world modiv-plugin {
+    import host-vault-kv;
+    import host-clipboard;
+    import host-hotkey;
+    export plugin-lifecycle;
+}

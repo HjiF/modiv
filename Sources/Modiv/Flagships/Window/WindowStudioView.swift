@@ -1,0 +1,884 @@
+import AppKit
+import ModivBrokers
+import ModivCore
+import SwiftUI
+
+// MARK: - WindowFlagshipModule (FlagshipStudioModule Contract)
+
+@MainActor
+public struct WindowFlagshipModule: FlagshipStudioModule {
+    public static let pluginID: String = FlagshipCatalog.windowID
+
+    public init() {}
+
+    public func makeHubStudioView(host: PluginHost, appState: ModivAppState, availableWidth: CGFloat) -> AnyView {
+        AnyView(WindowStudioView(host: host, appState: appState, availableWidth: availableWidth))
+    }
+
+    public func makePopoverCompactView(host: PluginHost, appState: ModivAppState) -> AnyView {
+        AnyView(WindowPopoverCompactView(host: host, appState: appState))
+    }
+
+    public func liveMenuBarSummary() -> String {
+        let count = WindowBroker.shared.listWindows().count
+        let gap = Int(WindowBroker.shared.windowGapPx.rounded())
+        return "Win \(count) · \(gap)px"
+    }
+
+    public func estimatedMemoryBytes() -> UInt64 {
+        WindowBroker.shared.estimatedMemoryBytes() + WindowSwitcherEngine.shared.estimatedMemoryBytes()
+    }
+
+    public func activate(host: PluginHost) {
+        let vault = host.vault
+        let pid = Self.pluginID
+
+        if let gapStr = try? vault.getKV(pluginID: pid, key: "window_gap_px"), let gap = Double(gapStr) {
+            WindowBroker.shared.windowGapPx = gap
+        }
+        if let wsJSON = try? vault.getKV(pluginID: pid, key: "workspaces_json") {
+            WindowBroker.shared.loadWorkspacesJSON(wsJSON)
+        }
+        if let rulesJSON = try? vault.getKV(pluginID: pid, key: "app_rules_json") {
+            WindowBroker.shared.loadAppRulesJSON(rulesJSON)
+        }
+        if let swJSON = try? vault.getKV(pluginID: pid, key: "switcher_settings_json") {
+            WindowSwitcherEngine.shared.importSettingsJSON(swJSON)
+        }
+
+        WindowBroker.shared.onPersistGap = { gap in
+            try? vault.setKV(pluginID: pid, key: "window_gap_px", value: String(format: "%.0f", gap))
+        }
+        WindowBroker.shared.onPersistWorkspaces = { json in
+            try? vault.setKV(pluginID: pid, key: "workspaces_json", value: json)
+        }
+        WindowBroker.shared.onPersistAppRules = { json in
+            try? vault.setKV(pluginID: pid, key: "app_rules_json", value: json)
+        }
+        WindowSwitcherEngine.shared.onPersistSettings = { json in
+            try? vault.setKV(pluginID: pid, key: "switcher_settings_json", value: json)
+        }
+
+        WindowSwitcherEngine.shared.onAltTabRequested = { backward in
+            Task { @MainActor in
+                WindowOverlayController.shared.showAltTabSwitcher(lang: host.language.resolved(), backward: backward)
+            }
+        }
+        WindowSwitcherEngine.shared.onLoopSessionUpdated = { origin, cursor, res in
+            Task { @MainActor in
+                WindowOverlayController.shared.updateLoopRadial(origin: origin, cursor: cursor, resolution: res, lang: host.language.resolved())
+            }
+        }
+        WindowSwitcherEngine.shared.onLoopSessionCommitted = { preset in
+            Task { @MainActor in
+                WindowOverlayController.shared.commitLoopPreset(preset)
+            }
+        }
+
+        WindowBroker.shared.startAppRuleObserver()
+        let sw = WindowSwitcherEngine.shared.currentSettings()
+        if sw.altTabEnabled || sw.loopRadialEnabled {
+            WindowSwitcherEngine.shared.startEventTap()
+        }
+    }
+
+    public func suspend() {
+        WindowSwitcherEngine.shared.stopEventTap()
+        WindowBroker.shared.stopAppRuleObserver()
+        WindowOverlayController.shared.dismiss()
+        DemandDrivenScheduler.shared.unregister(owner: Self.pluginID)
+    }
+
+    public func teardown() {
+        WindowSwitcherEngine.shared.teardown()
+        WindowBroker.shared.teardown()
+        WindowOverlayController.shared.dismiss()
+    }
+}
+
+// MARK: - Studio Tabs
+
+private enum WindowStudioTab: String, CaseIterable, Identifiable {
+    case layouts
+    case liveSwitcher
+    case workspaces
+    case appRules
+
+    var id: String { rawValue }
+}
+
+// MARK: - WindowStudioView (Hub Full Studio)
+
+struct WindowStudioView: View {
+    @ObservedObject var host: PluginHost
+    @ObservedObject var appState: ModivAppState
+    let availableWidth: CGFloat
+
+    @State private var selectedTab: WindowStudioTab = .layouts
+    @State private var selectedCategory: WindowLayoutCategory = .halves
+    @State private var gapPx: Double = WindowBroker.shared.windowGapPx
+    @State private var windows: [LiveWindowCard] = []
+    @State private var selectedTargetPID: Int32? = nil
+    @State private var windowFilter: String = ""
+    @State private var stashed: [StashedWindowRecord] = WindowBroker.shared.stashedWindowsSnapshot()
+    @State private var workspaces: [WorkspaceSnapshot] = WindowBroker.shared.workspacesSnapshot()
+    @State private var newWorkspaceName: String = ""
+    @State private var appRules: [AppWindowRule] = WindowBroker.shared.appRulesSnapshot()
+    @State private var selectedAppBundle: String = ""
+    @State private var selectedRulePreset: String = "left_two_thirds"
+    @State private var selectedRuleDisplay: Int = 0
+    @State private var switcherSettings: WindowSwitcherSettings = WindowSwitcherEngine.shared.currentSettings()
+    @State private var axTrusted: Bool = PermissionCenter.shared.isGranted(.accessibility)
+    @State private var padResolution: LoopRadialResolution = LoopRadialResolution(preset: "maximize", angleDegrees: 0, distance: 0, isCenterZone: true)
+
+    private var isKo: Bool { appState.lang == .ko }
+    private var isCompact: Bool { availableWidth < 680 }
+
+    private var runningRegularApps: [(bundleID: String, name: String)] {
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != myPID }
+            .compactMap { app -> (String, String)? in
+                guard let bid = app.bundleIdentifier, !bid.isEmpty, !seen.contains(bid) else { return nil }
+                seen.insert(bid)
+                return (bid, app.localizedName ?? bid)
+            }
+            .sorted { $0.1 < $1.1 }
+    }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                if !axTrusted {
+                    FlagshipPermissionBanner(kind: .accessibility, lang: appState.lang) {
+                        axTrusted = PermissionCenter.shared.isGranted(.accessibility)
+                        GlobalEventTapHub.shared.restartTapIfNeeded()
+                    }
+                }
+
+                topBar
+                kpiStrip
+
+                switch selectedTab {
+                case .layouts:
+                    layoutsTab
+                case .liveSwitcher:
+                    liveSwitcherTab
+                case .workspaces:
+                    workspacesTab
+                case .appRules:
+                    appRulesTab
+                }
+            }
+            .padding(.bottom, 16)
+        }
+        .onAppear {
+            refreshAll()
+            DemandDrivenScheduler.shared.setActiveForegroundOwner(FlagshipCatalog.windowID)
+        }
+        .onDisappear {
+            if DemandDrivenScheduler.shared.currentForegroundOwner() == FlagshipCatalog.windowID {
+                DemandDrivenScheduler.shared.setActiveForegroundOwner(nil)
+            }
+        }
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            FlagshipTabBar(items: WindowStudioTab.allCases, selection: $selectedTab) { tab in
+                switch tab {
+                case .layouts: return isKo ? "22종 레이아웃" : "22 Layouts"
+                case .liveSwitcher: return isKo ? "창 스위처" : "Live Switcher"
+                case .workspaces: return isKo ? "워크스페이스" : "Workspaces"
+                case .appRules: return isKo ? "앱 규칙" : "App Rules"
+                }
+            }
+            Spacer(minLength: 6)
+            Action("rectangle.stack.fill", isKo ? "AltTab 열기" : "Open AltTab", kind: .primary) {
+                WindowOverlayController.shared.showAltTabSwitcher(lang: appState.lang)
+            }
+        }
+    }
+
+    private var kpiStrip: some View {
+        let cols = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10), count: isCompact ? 1 : 3)
+        return LazyVGrid(columns: cols, spacing: 10) {
+            FlagshipKPITile(
+                icon: "macwindow",
+                tint: FlagshipPalette.cyan,
+                title: isKo ? "열린 창 · 모니터" : "Open Windows · Screens",
+                value: "\(windows.count) / \(NSScreen.screens.count)",
+                subtitle: isKo ? "숨김 스태시 \(stashed.count)개" : "\(stashed.count) stashed at edge"
+            )
+            FlagshipKPITile(
+                icon: "square.grid.3x2.fill",
+                tint: FlagshipPalette.primary,
+                title: isKo ? "창 간격 (Gap)" : "Window Gap",
+                value: "\(Int(gapPx.rounded())) px",
+                subtitle: isKo ? "22종 스냅 · 100% 무-SIP" : "22 presets · Zero-SIP AX"
+            )
+            FlagshipKPITile(
+                icon: "square.stack.3d.up.fill",
+                tint: FlagshipPalette.indigo,
+                title: isKo ? "저장 워크스페이스 · 규칙" : "Workspaces · Rules",
+                value: "\(workspaces.count) · \(appRules.count)",
+                subtitle: switcherSettings.altTabEnabled
+                    ? (isKo ? "AltTab(⌥Tab) · Loop 활성" : "AltTab(⌥Tab) · Loop Active")
+                    : (isKo ? "수동 스냅 모드" : "Manual Snap Mode")
+            )
+        }
+    }
+
+    // MARK: - Tab 1: 22-Layout Visual Grid + Stash + Monitor + Loop Radial Lab
+
+    private var layoutsTab: some View {
+        let filteredPresets = WindowBroker.layoutCatalog.filter { $0.category == selectedCategory }
+        let gridCols = [GridItem(.adaptive(minimum: isCompact ? 120 : 138), spacing: 10)]
+
+        return VStack(alignment: .leading, spacing: 14) {
+            // Target window + Monitor Move + Edge Stash strip
+            FlagshipSectionCard(
+                title: isKo ? "대상 창 제어 · 모니터 이동 · 가장자리 스태시" : "Target Control · Display Move · Edge Stash",
+                icon: "arrow.left.and.right.square",
+                tint: FlagshipPalette.cyan
+            ) {
+                Tool("arrow.clockwise", isKo ? "창 목록 갱신" : "Refresh", side: 26) {
+                    refreshAll()
+                }
+            } content: {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !windows.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(windows.prefix(10)) { win in
+                                    let active = selectedTargetPID == win.pid
+                                    Button {
+                                        selectedTargetPID = win.pid
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            AppGlyph(bundle: win.bundleID, size: 15)
+                                            Text(win.appName)
+                                                .font(M.Fonts.small)
+                                                .lineLimit(1)
+                                        }
+                                        .foregroundStyle(active ? M.selectedInk : M.ink)
+                                        .padding(.horizontal, 10)
+                                        .frame(height: 28)
+                                        .background(active ? M.selectedRow : M.over, in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    FlowChipLayout(spacing: 8, rowSpacing: 8) {
+                        Action("display.and.arrow.down", isKo ? "이전 모니터" : "Prev Display", kind: .soft) {
+                            applyMonitorMove(.previous)
+                        }
+                        Action("display.and.arrow.down", isKo ? "다음 모니터" : "Next Display", kind: .soft) {
+                            applyMonitorMove(.next)
+                        }
+                        Action("sidebar.left", isKo ? "좌측 가장자리 스태시" : "Stash Left Edge", kind: .soft) {
+                            applyStash(.left)
+                        }
+                        Action("sidebar.right", isKo ? "우측 가장자리 스태시" : "Stash Right Edge", kind: .soft) {
+                            applyStash(.right)
+                        }
+                        if !stashed.isEmpty {
+                            Action("arrow.uturn.backward", isKo ? "스태시 모두 복원 (\(stashed.count))" : "Unstash All (\(stashed.count))", kind: .selected) {
+                                WindowBroker.shared.unstashAll()
+                                refreshAll()
+                            }
+                        }
+                    }
+
+                    FlagshipSliderRow(
+                        icon: "arrow.left.and.right.righttriangle.left.righttriangle.right",
+                        tint: FlagshipPalette.primary,
+                        title: isKo ? "창 간격 (Custom Gap / Padding)" : "Window Gap / Padding",
+                        valueLabel: "\(Int(gapPx.rounded())) px",
+                        value: Binding(
+                            get: { gapPx },
+                            set: { v in
+                                gapPx = v
+                                WindowBroker.shared.windowGapPx = v
+                            }
+                        ),
+                        range: 0...32,
+                        step: 2
+                    )
+                }
+            }
+
+            // 22-Preset Interactive Visual Layout Grid
+            FlagshipSectionCard(
+                title: isKo ? "인터랙티브 비주얼 레이아웃 프리셋 (클릭 즉시 스냅)" : "Interactive Visual Layout Grid (Click to Snap)",
+                icon: "square.grid.2x2.fill",
+                tint: FlagshipPalette.primary
+            ) {
+                ModivSegmentedControl(items: WindowLayoutCategory.allCases, selection: $selectedCategory) { cat in
+                    categoryTitle(cat)
+                }
+            } content: {
+                LazyVGrid(columns: gridCols, spacing: 10) {
+                    ForEach(filteredPresets) { spec in
+                        layoutTile(spec)
+                    }
+                }
+            }
+
+            // Interactive Loop Radial Angle Lab
+            FlagshipSectionCard(
+                title: isKo ? "Loop 커서 래디얼 메뉴 인터랙티브 테스트 패드" : "Loop Cursor Radial Menu Live Test Pad",
+                icon: "circle.dashed",
+                tint: FlagshipPalette.indigo
+            ) {
+                StatusPill(
+                    label: "\(padResolution.preset) · \(Int(padResolution.angleDegrees.rounded()))°",
+                    tone: .accent
+                )
+            } content: {
+                HStack(spacing: 18) {
+                    LoopRadialWheelCanvas(resolution: padResolution, lang: appState.lang)
+                        .frame(width: 172, height: 172)
+                        .contentShape(Circle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { val in
+                                    let center = CGPoint(x: 86, y: 86)
+                                    padResolution = WindowSwitcherEngine.resolveRadialPreset(
+                                        origin: center,
+                                        cursor: val.location,
+                                        deadZone: 24,
+                                        extendedThirds: switcherSettings.extendedThirdsRing,
+                                        outerThirdsRadius: 72,
+                                        yDownCoordinate: true
+                                    )
+                                }
+                                .onEnded { _ in
+                                    WindowOverlayController.shared.showSnapGhostPreview(
+                                        preset: padResolution.preset,
+                                        lang: appState.lang
+                                    )
+                                }
+                        )
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(isKo ? "래디얼 휠 위를 드래그해 8방향 각도→스냅 매핑과 고스트 프리뷰를 즉시 체험하세요." : "Drag across the radial wheel to test 8-direction angle snapping and live ghost preview.")
+                            .font(M.Fonts.label)
+                            .foregroundStyle(M.sub)
+
+                        FlagshipMetricRow(
+                            label: isKo ? "선택 프리셋" : "Resolved Preset",
+                            value: padResolution.preset,
+                            icon: "rectangle.split.2x2",
+                            tint: FlagshipPalette.indigo
+                        )
+                        FlagshipMetricRow(
+                            label: isKo ? "각도 · 반경" : "Angle · Distance",
+                            value: "\(Int(padResolution.angleDegrees.rounded()))° · \(Int(padResolution.distance.rounded()))pt",
+                            icon: "angle",
+                            tint: FlagshipPalette.cyan
+                        )
+
+                        Action("sparkles", isKo ? "현재 프리셋 고스트 프리뷰" : "Preview Ghost Frame", kind: .selected) {
+                            WindowOverlayController.shared.showSnapGhostPreview(
+                                preset: padResolution.preset,
+                                lang: appState.lang
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private func layoutTile(_ spec: WindowLayoutPresetSpec) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Functional miniature screen diagram showing exact snap proportions
+            GeometryReader { geo in
+                let pad: CGFloat = 4
+                let innerW = max(10, geo.size.width - pad * 2)
+                let innerH = max(10, geo.size.height - pad * 2)
+                let r = spec.normalizedRect
+                ZStack(alignment: .topLeading) {
+                    M.shape(8).fill(M.over)
+                    M.shape(5)
+                        .fill(FlagshipPalette.primary.opacity(0.84))
+                        .frame(
+                            width: max(8, innerW * r.width - 2),
+                            height: max(8, innerH * r.height - 2)
+                        )
+                        .offset(
+                            x: pad + innerW * r.minX + 1,
+                            y: pad + innerH * r.minY + 1
+                        )
+                }
+            }
+            .frame(height: 56)
+
+            HStack(spacing: 4) {
+                Text(isKo ? spec.titleKo : spec.titleEn)
+                    .font(M.Fonts.small)
+                    .foregroundStyle(M.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                Text(spec.shortcutHint)
+                    .font(M.Fonts.mono(9.5))
+                    .foregroundStyle(M.sub)
+            }
+        }
+        .padding(10)
+        .background(M.over.opacity(0.65), in: M.shape(13))
+        .onTapGesture {
+            applySnap(spec.id)
+        }
+        .contextMenu {
+            Button(isKo ? "고스트 프리뷰 표시" : "Show Ghost Preview") {
+                WindowOverlayController.shared.showSnapGhostPreview(preset: spec.id, lang: appState.lang)
+            }
+        }
+    }
+
+    // MARK: - Tab 2: Live Open Windows & AltTab Settings
+
+    private var liveSwitcherTab: some View {
+        let filtered = WindowSwitcherEngine.fuzzyFilter(windows, query: windowFilter)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            FlagshipSectionCard(
+                title: isKo ? "전역 스위처 · Loop 래디얼 설정" : "Global Switcher & Loop Radial Options",
+                icon: "command",
+                tint: FlagshipPalette.primary
+            ) {
+                VStack(spacing: 8) {
+                    FlagshipToggleRow(
+                        icon: "rectangle.stack",
+                        tint: FlagshipPalette.primary,
+                        title: isKo ? "AltTab 창 단위 스위처 (Option+Tab)" : "AltTab Per-Window Switcher (Option+Tab)",
+                        subtitle: isKo ? "같은 앱의 여러 창과 최소화된 창까지 라이브 카드 전환" : "Switch individual & minimized windows across apps",
+                        isOn: Binding(
+                            get: { switcherSettings.altTabEnabled },
+                            set: { v in updateSwitcherSettings { $0.altTabEnabled = v } }
+                        )
+                    )
+                    FlagshipToggleRow(
+                        icon: "circle.dashed",
+                        tint: FlagshipPalette.indigo,
+                        title: isKo ? "Loop 커서 래디얼 메뉴 + 고스트 프리뷰" : "Loop Cursor Radial Menu + Ghost Preview",
+                        subtitle: isKo ? "트리거 홀드 후 커서 방향으로 즉시 스냅" : "Hold trigger modifier and flick cursor to snap",
+                        isOn: Binding(
+                            get: { switcherSettings.loopRadialEnabled },
+                            set: { v in updateSwitcherSettings { $0.loopRadialEnabled = v } }
+                        )
+                    )
+                    FlagshipToggleRow(
+                        icon: "photo.on.rectangle",
+                        tint: FlagshipPalette.cyan,
+                        title: isKo ? "ScreenCaptureKit 실시간 창 썸네일 캡처" : "Live Window Thumbnails via ScreenCaptureKit",
+                        subtitle: isKo ? "권한 미승인 시 고해상도 앱 아이콘 카드로 자동 폴백" : "Automatically falls back to app icon cards if not granted",
+                        isOn: Binding(
+                            get: { switcherSettings.liveThumbnailsEnabled },
+                            set: { v in updateSwitcherSettings { $0.liveThumbnailsEnabled = v } }
+                        )
+                    )
+                }
+            }
+
+            FlagshipSectionCard(
+                title: isKo ? "실시간 열린 창 목록 (\(filtered.count))" : "Live Open Windows (\(filtered.count))",
+                icon: "macwindow.on.rectangle",
+                tint: FlagshipPalette.cyan
+            ) {
+                Tool("arrow.clockwise", isKo ? "새로고침" : "Refresh", side: 26) {
+                    refreshAll()
+                }
+            } content: {
+                VStack(spacing: 10) {
+                    Field(hint: isKo ? "앱 이름 또는 창 제목 필터..." : "Filter by app or title...", value: $windowFilter)
+
+                    if filtered.isEmpty {
+                        FlagshipEmptyState(
+                            icon: "macwindow",
+                            title: isKo ? "표시할 창이 없습니다" : "No Windows Found",
+                            subtitle: isKo ? "다른 앱 창을 열거나 검색어를 지워주세요." : "Open another application or clear the search filter."
+                        )
+                    } else {
+                        VStack(spacing: 6) {
+                            ForEach(filtered) { win in
+                                HStack(spacing: 10) {
+                                    AppGlyph(bundle: win.bundleID, size: 22)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(win.appName)
+                                            .font(M.Fonts.body)
+                                            .fontWeight(.medium)
+                                            .foregroundStyle(M.ink)
+                                            .lineLimit(1)
+                                        Text(win.title)
+                                            .font(M.Fonts.caption)
+                                            .foregroundStyle(M.sub)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 6)
+                                    Text(verbatim: "\(Int(win.frame.width))×\(Int(win.frame.height))")
+                                        .font(M.Fonts.mono(10.5))
+                                        .foregroundStyle(M.sub)
+                                    Action("arrow.up.forward.app", isKo ? "전환" : "Focus", kind: .selected) {
+                                        _ = WindowBroker.shared.raiseWindow(pid: win.pid, windowTitle: win.title)
+                                    }
+                                    Tool("rectangle.lefthalf.filled", isKo ? "좌 1/2" : "Left Half", side: 26) {
+                                        _ = WindowBroker.shared.snapWindow(pid: win.pid, preset: "left")
+                                    }
+                                    Tool("rectangle.righthalf.filled", isKo ? "우 1/2" : "Right Half", side: 26) {
+                                        _ = WindowBroker.shared.snapWindow(pid: win.pid, preset: "right")
+                                    }
+                                    Tool("minus", isKo ? "최소화" : "Minimize", side: 26) {
+                                        _ = WindowBroker.shared.minimizeWindow(pid: win.pid, windowTitle: win.title)
+                                        refreshAll()
+                                    }
+                                }
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 8)
+                                .background(M.over, in: M.shape(11))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 3: Multi-Monitor Workspace Snapshots
+
+    private var workspacesTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            FlagshipSectionCard(
+                title: isKo ? "멀티모니터 워크스페이스 스냅샷 저장" : "Capture Multi-Monitor Workspace Snapshot",
+                icon: "square.stack.3d.up.fill",
+                tint: FlagshipPalette.primary
+            ) {
+                HStack(spacing: 8) {
+                    Field(
+                        hint: isKo ? "워크스페이스 이름 (예: 코딩 듀얼 모니터)..." : "Workspace name (e.g. Coding Dual Display)...",
+                        value: $newWorkspaceName,
+                        icon: "tag"
+                    )
+                    Primary(title: isKo ? "현재 배치 저장" : "Save Current", icon: "camera.viewfinder") {
+                        let name = newWorkspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let snap = WindowBroker.shared.captureCurrentWorkspace(
+                            name: name.isEmpty ? (isKo ? "워크스페이스 \(workspaces.count + 1)" : "Workspace \(workspaces.count + 1)") : name
+                        )
+                        newWorkspaceName = ""
+                        workspaces = WindowBroker.shared.workspacesSnapshot()
+                        appState.showToast(isKo ? "'\(snap.name)' 저장됨 (\(snap.slots.count)개 창)" : "Saved '\(snap.name)' (\(snap.slots.count) windows)")
+                    }
+                }
+            }
+
+            if workspaces.isEmpty {
+                FlagshipEmptyState(
+                    icon: "macwindow.on.rectangle",
+                    title: isKo ? "저장된 워크스페이스가 없습니다" : "No Saved Workspaces",
+                    subtitle: isKo ? "현재 화면에 배치된 모든 앱 창의 상대 좌표를 저장하고 1클릭으로 복원하세요." : "Capture relative positions of all open apps across displays and restore in one click."
+                )
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(workspaces) { snap in
+                        FlagshipSectionCard(title: snap.name, icon: snap.iconSymbol, tint: FlagshipPalette.cyan) {
+                            HStack(spacing: 6) {
+                                StatusPill(label: isKo ? "창 \(snap.slots.count)개 · 모니터 \(snap.displayCount)" : "\(snap.slots.count) wins · \(snap.displayCount) disp", tone: .neutral)
+                                Action("arrow.counterclockwise", isKo ? "복원" : "Restore", kind: .primary) {
+                                    let res = WindowBroker.shared.restoreWorkspace(snap)
+                                    appState.showToast(
+                                        res.trusted
+                                            ? (isKo ? "\(res.restoredCount)개 창 배치 복원됨" : "Restored \(res.restoredCount) windows")
+                                            : (isKo ? "손쉬운 사용 권한이 필요합니다." : "Accessibility permission required.")
+                                    )
+                                }
+                                Tool("trash", isKo ? "삭제" : "Delete", side: 26) {
+                                    WindowBroker.shared.deleteWorkspace(id: snap.id)
+                                    workspaces = WindowBroker.shared.workspacesSnapshot()
+                                }
+                            }
+                        } content: {
+                            FlowChipLayout(spacing: 6, rowSpacing: 6) {
+                                ForEach(snap.slots.prefix(8)) { slot in
+                                    HStack(spacing: 5) {
+                                        AppGlyph(bundle: slot.bundleID, size: 14)
+                                        Text(slot.appName).font(M.Fonts.caption)
+                                        Text("\(Int(slot.normalizedW * 100))%").font(M.Fonts.mono(9.5)).foregroundStyle(M.sub)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(M.over, in: Capsule())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 4: Per-App Auto-Placement Rules
+
+    private var appRulesTab: some View {
+        let apps = runningRegularApps
+        return VStack(alignment: .leading, spacing: 14) {
+            FlagshipSectionCard(
+                title: isKo ? "앱 실행 시 자동 배치 규칙 추가" : "Add Auto-Placement Rule on App Launch",
+                icon: "wand.and.stars",
+                tint: FlagshipPalette.indigo
+            ) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Picker(isKo ? "앱" : "App", selection: $selectedAppBundle) {
+                            Text(isKo ? "실행 중인 앱 선택..." : "Select Running App...").tag("")
+                            ForEach(apps, id: \.bundleID) { app in
+                                Text(app.name).tag(app.bundleID)
+                            }
+                        }
+                        .labelsHidden()
+
+                        Picker(isKo ? "레이아웃" : "Preset", selection: $selectedRulePreset) {
+                            ForEach(WindowBroker.layoutCatalog) { spec in
+                                Text(isKo ? spec.titleKo : spec.titleEn).tag(spec.id)
+                            }
+                        }
+                        .labelsHidden()
+
+                        Primary(title: isKo ? "규칙 추가" : "Add Rule", icon: "plus") {
+                            guard !selectedAppBundle.isEmpty else { return }
+                            let name = apps.first { $0.bundleID == selectedAppBundle }?.name ?? selectedAppBundle
+                            WindowBroker.shared.upsertAppRule(AppWindowRule(
+                                bundleID: selectedAppBundle,
+                                appName: name,
+                                preset: selectedRulePreset,
+                                displayIndex: selectedRuleDisplay,
+                                enabled: true
+                            ))
+                            appRules = WindowBroker.shared.appRulesSnapshot()
+                        }
+                    }
+                }
+            }
+
+            if appRules.isEmpty {
+                FlagshipEmptyState(
+                    icon: "macwindow.badge.plus",
+                    title: isKo ? "등록된 앱 자동 배치 규칙이 없습니다" : "No App Auto-Placement Rules",
+                    subtitle: isKo ? "Slack·터미널·브라우저 등이 실행될 때 원하는 영역으로 자동 정렬합니다." : "Automatically snaps chosen apps to a preferred layout on launch."
+                )
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(appRules) { rule in
+                        let spec = WindowBroker.presetSpec(for: rule.preset)
+                        HStack(spacing: 10) {
+                            AppGlyph(bundle: rule.bundleID, size: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(rule.appName).font(M.Fonts.body).fontWeight(.medium)
+                                Text((isKo ? spec?.titleKo : spec?.titleEn) ?? rule.preset)
+                                    .font(M.Fonts.caption)
+                                    .foregroundStyle(M.accent)
+                            }
+                            Spacer()
+                            Button {
+                                var updated = rule
+                                updated.enabled.toggle()
+                                WindowBroker.shared.upsertAppRule(updated)
+                                appRules = WindowBroker.shared.appRulesSnapshot()
+                            } label: {
+                                ModivSwitch(isOn: rule.enabled)
+                            }
+                            .buttonStyle(.plain)
+
+                            Tool("trash", isKo ? "삭제" : "Delete", side: 26) {
+                                WindowBroker.shared.deleteAppRule(id: rule.id)
+                                appRules = WindowBroker.shared.appRulesSnapshot()
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .elevatedCard(13)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func categoryTitle(_ cat: WindowLayoutCategory) -> String {
+        switch cat {
+        case .halves: return isKo ? "반분할" : "Halves"
+        case .quarters: return isKo ? "4분할" : "Quarters"
+        case .thirds: return isKo ? "3분할" : "Thirds"
+        case .sixths: return isKo ? "6분할" : "Sixths"
+        case .focus: return isKo ? "중앙·최대" : "Focus"
+        }
+    }
+
+    private func resolveTargetPID() -> Int32? {
+        if let pid = selectedTargetPID { return pid }
+        if let first = windows.first { return first.pid }
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+
+    private func applySnap(_ preset: String) {
+        WindowOverlayController.shared.showSnapGhostPreview(preset: preset, lang: appState.lang, duration: 0.45)
+        guard let pid = resolveTargetPID() else { return }
+        let ok = WindowBroker.shared.snapWindow(pid: pid, preset: preset)
+        if !ok && !PermissionCenter.shared.isGranted(.accessibility) {
+            appState.showToast(isKo ? "손쉬운 사용 권한 승인 후 창 스냅이 적용됩니다." : "Grant Accessibility permission to apply window snaps.")
+        }
+    }
+
+    private func applyMonitorMove(_ dir: MonitorDirection) {
+        guard let pid = resolveTargetPID() else { return }
+        let ok = WindowBroker.shared.moveWindowToMonitor(pid: pid, direction: dir)
+        if !ok {
+            appState.showToast(isKo ? "연결된 보조 모니터가 없거나 권한이 필요합니다." : "Multiple displays and Accessibility permission required.")
+        }
+    }
+
+    private func applyStash(_ edge: WindowStashEdge) {
+        guard let pid = resolveTargetPID() else { return }
+        if WindowBroker.shared.stashWindow(pid: pid, edge: edge) != nil {
+            refreshAll()
+            appState.showToast(isKo ? "화면 가장자리에 창을 숨겼습니다." : "Window stashed at screen edge.")
+        }
+    }
+
+    private func updateSwitcherSettings(_ mutate: (inout WindowSwitcherSettings) -> Void) {
+        WindowSwitcherEngine.shared.updateSettings(mutate)
+        switcherSettings = WindowSwitcherEngine.shared.currentSettings()
+    }
+
+    private func refreshAll() {
+        axTrusted = PermissionCenter.shared.isGranted(.accessibility)
+        windows = WindowSwitcherEngine.shared.enumerateCGWindows()
+        if selectedTargetPID == nil { selectedTargetPID = windows.first?.pid }
+        stashed = WindowBroker.shared.stashedWindowsSnapshot()
+        workspaces = WindowBroker.shared.workspacesSnapshot()
+        appRules = WindowBroker.shared.appRulesSnapshot()
+        switcherSettings = WindowSwitcherEngine.shared.currentSettings()
+        gapPx = WindowBroker.shared.windowGapPx
+    }
+}
+
+// MARK: - WindowPopoverCompactView (376x590)
+
+struct WindowPopoverCompactView: View {
+    @ObservedObject var host: PluginHost
+    @ObservedObject var appState: ModivAppState
+    @State private var windows: [LiveWindowCard] = WindowSwitcherEngine.shared.enumerateCGWindows()
+    @State private var workspaces: [WorkspaceSnapshot] = WindowBroker.shared.workspacesSnapshot()
+
+    private var isKo: Bool { appState.lang == .ko }
+
+    private let quickPresets: [String] = ["left", "right", "top_left", "top_right", "left_two_thirds", "right_third", "center", "maximize"]
+
+    var body: some View {
+        let cols = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6), count: 4)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Action("rectangle.stack.fill", isKo ? "AltTab 스위처" : "AltTab Switcher", kind: .primary, expand: true) {
+                    WindowOverlayController.shared.showAltTabSwitcher(lang: appState.lang)
+                }
+                Action("display", isKo ? "다음 화면" : "Next Disp", kind: .soft) {
+                    if let pid = windows.first?.pid {
+                        _ = WindowBroker.shared.moveWindowToMonitor(pid: pid, direction: .next)
+                    }
+                }
+            }
+
+            LazyVGrid(columns: cols, spacing: 6) {
+                ForEach(quickPresets, id: \.self) { id in
+                    if let spec = WindowBroker.presetSpec(for: id) {
+                        Button {
+                            if let pid = windows.first?.pid {
+                                _ = WindowBroker.shared.snapWindow(pid: pid, preset: id)
+                            }
+                        } label: {
+                            VStack(spacing: 4) {
+                                GeometryReader { geo in
+                                    let r = spec.normalizedRect
+                                    ZStack(alignment: .topLeading) {
+                                        M.shape(5).fill(M.over)
+                                        M.shape(3)
+                                            .fill(FlagshipPalette.primary)
+                                            .frame(width: max(6, geo.size.width * r.width - 4), height: max(6, geo.size.height * r.height - 4))
+                                            .offset(x: geo.size.width * r.minX + 2, y: geo.size.height * r.minY + 2)
+                                    }
+                                }
+                                .frame(height: 28)
+                                Text(isKo ? spec.titleKo : spec.titleEn)
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(M.ink)
+                                    .lineLimit(1)
+                            }
+                            .padding(6)
+                            .background(M.over.opacity(0.6), in: M.shape(9))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !workspaces.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(isKo ? "워크스페이스 빠른 복원" : "Quick Workspaces")
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(M.sub)
+                    ForEach(workspaces.prefix(3)) { snap in
+                        Button {
+                            _ = WindowBroker.shared.restoreWorkspace(snap)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Glyph(snap.iconSymbol, 12).foregroundStyle(FlagshipPalette.cyan)
+                                Text(snap.name).font(M.Fonts.label).lineLimit(1)
+                                Spacer()
+                                Text("\(snap.slots.count)").font(M.Fonts.mono(10)).foregroundStyle(M.sub)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(M.over, in: M.shape(9))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 5) {
+                    ForEach(windows.prefix(5)) { win in
+                        Button {
+                            _ = WindowBroker.shared.raiseWindow(pid: win.pid, windowTitle: win.title)
+                        } label: {
+                            HStack(spacing: 8) {
+                                AppGlyph(bundle: win.bundleID, size: 16)
+                                Text(win.appName).font(M.Fonts.small).lineLimit(1)
+                                Text(win.title).font(M.Fonts.caption).foregroundStyle(M.sub).lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(M.over, in: M.shape(8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(M.cell, in: M.shape(16))
+        .onAppear {
+            windows = WindowSwitcherEngine.shared.enumerateCGWindows()
+            workspaces = WindowBroker.shared.workspacesSnapshot()
+        }
+    }
+}

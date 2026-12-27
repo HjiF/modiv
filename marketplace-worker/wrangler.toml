@@ -1,0 +1,7 @@
+name = "modiv-marketplace"
+main = "src/index.ts"
+compatibility_date = "2026-12-20"
+
+[[kv_namespaces]]
+binding = "MODIV_REGISTRY"
+id = "modiv-registry-kv-placeholder"

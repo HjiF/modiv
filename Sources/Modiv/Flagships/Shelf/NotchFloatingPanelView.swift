@@ -1,0 +1,595 @@
+import AppKit
+import ModivBrokers
+import ModivCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - Notch Hub Mode
+
+enum NotchOverlayMode: String, CaseIterable, Identifiable {
+    case shelf
+    case media
+    case iceBar
+
+    var id: String { rawValue }
+}
+
+// MARK: - NotchOverlayController (OverlayPanelManager.notchHub)
+
+@MainActor
+final class NotchOverlayController: ObservableObject {
+    static let shared = NotchOverlayController()
+
+    @Published var isOpen: Bool = false
+    @Published var activeMode: NotchOverlayMode = .shelf
+    @Published var items: [NotchShelfItem] = []
+    @Published var media: NotchMediaSnapshot = NotchMediaSnapshot()
+    @Published var menuBarAnalysis: MenuBarAnalysisSnapshot = MenuBarManagerBroker.shared.analyzeMenuBar()
+    @Published var hudNotification: NotchHUDNotification? = nil
+    @Published var lanSession: LANShareSession = NotchShelfBroker.shared.currentLANSession()
+    @Published var statusNote: String? = nil
+
+    private var hudDismissTask: Task<Void, Never>?
+    private var currentLang: ResolvedLanguage = .ko
+
+    private init() {}
+
+    func syncFromBrokers() {
+        items = NotchShelfBroker.shared.itemsSnapshot()
+        media = NotchShelfBroker.shared.fetchNowPlaying()
+        lanSession = NotchShelfBroker.shared.currentLANSession()
+        menuBarAnalysis = MenuBarManagerBroker.shared.analyzeMenuBar()
+    }
+
+    func toggleExpanded(lang: ResolvedLanguage, mode: NotchOverlayMode? = nil) {
+        if isOpen && (mode == nil || mode == activeMode) {
+            hide()
+            return
+        }
+        showExpanded(lang: lang, mode: mode ?? activeMode)
+    }
+
+    func showExpanded(lang: ResolvedLanguage, mode: NotchOverlayMode = .shelf) {
+        currentLang = lang
+        activeMode = mode
+        hudNotification = nil
+        hudDismissTask?.cancel()
+        syncFromBrokers()
+        isOpen = true
+
+        let geo = MenuBarManagerBroker.shared.measureNotchGeometry()
+        let panelW: CGFloat = 468
+        let panelH: CGFloat = 248
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screenFrame = screen?.frame ?? CGRect(x: 0, y: 0, width: geo.screenWidth, height: geo.screenHeight)
+        let originX = screenFrame.midX - panelW / 2.0
+        let originY = screenFrame.maxY - panelH - (geo.hasNotch ? 0 : 6)
+        let frame = CGRect(x: originX.rounded(), y: originY.rounded(), width: panelW, height: panelH)
+
+        OverlayPanelManager.shared.show(
+            slot: .notchHub,
+            frame: frame,
+            appearance: NSAppearance(named: .darkAqua),
+            activates: false,
+            ignoresMouseEvents: false,
+            onEscape: { [weak self] in self?.hide() }
+        ) {
+            NotchFloatingPanelView(controller: self, lang: lang)
+        }
+    }
+
+    func showHUD(_ notification: NotchHUDNotification, lang: ResolvedLanguage) {
+        currentLang = lang
+        hudNotification = notification
+        isOpen = true
+        hudDismissTask?.cancel()
+
+        let geo = MenuBarManagerBroker.shared.measureNotchGeometry()
+        let panelW: CGFloat = max(310, geo.notchWidth + 132)
+        let panelH: CGFloat = max(50, geo.menuBarHeight + 18)
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screenFrame = screen?.frame ?? CGRect(x: 0, y: 0, width: geo.screenWidth, height: geo.screenHeight)
+        let originX = screenFrame.midX - panelW / 2.0
+        let originY = screenFrame.maxY - panelH - (geo.hasNotch ? 0 : 8)
+        let frame = CGRect(x: originX.rounded(), y: originY.rounded(), width: panelW, height: panelH)
+
+        OverlayPanelManager.shared.show(
+            slot: .notchHub,
+            frame: frame,
+            appearance: NSAppearance(named: .darkAqua),
+            activates: false,
+            ignoresMouseEvents: true,
+            onEscape: { [weak self] in self?.hide() }
+        ) {
+            NotchCompactHUDView(notification: notification, lang: lang)
+        }
+
+        hudDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled else { return }
+            if self?.hudNotification?.timestamp == notification.timestamp {
+                self?.hide()
+            }
+        }
+    }
+
+    func hide() {
+        hudDismissTask?.cancel()
+        hudNotification = nil
+        isOpen = false
+        OverlayPanelManager.shared.hide(slot: .notchHub)
+    }
+
+    func handleDroppedProviders(_ providers: [NSItemProvider]) -> Bool {
+        var accepted = false
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                accepted = true
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    let resolvedURL: URL?
+                    if let data = item as? Data {
+                        resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let url = item as? URL {
+                        resolvedURL = url
+                    } else if let str = item as? String {
+                        resolvedURL = URL(string: str)
+                    } else {
+                        resolvedURL = nil
+                    }
+                    guard let fileURL = resolvedURL, fileURL.isFileURL else { return }
+                    DispatchQueue.main.async {
+                        _ = NotchShelfBroker.shared.addFileURLs([fileURL])
+                        NotchOverlayController.shared.syncFromBrokers()
+                    }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                accepted = true
+                provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
+                    let str: String?
+                    if let url = item as? URL { str = url.absoluteString }
+                    else if let data = item as? Data { str = String(data: data, encoding: .utf8) }
+                    else { str = item as? String }
+                    guard let raw = str else { return }
+                    DispatchQueue.main.async {
+                        _ = NotchShelfBroker.shared.addWebURL(raw)
+                        NotchOverlayController.shared.syncFromBrokers()
+                    }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                accepted = true
+                provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+                    let str: String?
+                    if let s = item as? String { str = s }
+                    else if let data = item as? Data { str = String(data: data, encoding: .utf8) }
+                    else { str = nil }
+                    guard let text = str else { return }
+                    DispatchQueue.main.async {
+                        _ = NotchShelfBroker.shared.addText(text)
+                        NotchOverlayController.shared.syncFromBrokers()
+                    }
+                }
+            }
+        }
+        return accepted
+    }
+}
+
+// MARK: - Expanded Dynamic Island Floating View
+
+struct NotchFloatingPanelView: View {
+    @ObservedObject var controller: NotchOverlayController
+    let lang: ResolvedLanguage
+    @State private var isDropTargeted = false
+
+    private var isKo: Bool { lang == .ko }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            topBar
+            Group {
+                switch controller.activeMode {
+                case .shelf:
+                    shelfBody
+                case .media:
+                    mediaBody
+                case .iceBar:
+                    iceBarBody
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            UnevenRoundedRectangle(
+                topLeadingRadius: 10,
+                bottomLeadingRadius: 24,
+                bottomTrailingRadius: 24,
+                topTrailingRadius: 10,
+                style: .continuous
+            )
+            .fill(M.tint(0x0B101B).opacity(0.96))
+            .shadow(color: Color.black.opacity(0.42), radius: 22, y: 10)
+        )
+        .onDrop(of: [.fileURL, .url, .plainText], isTargeted: $isDropTargeted) { providers in
+            controller.handleDroppedProviders(providers)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                notchModeChip(.shelf, icon: "tray.and.arrow.down.fill", label: isKo ? "선반 \(controller.items.count)" : "Shelf \(controller.items.count)")
+                notchModeChip(.media, icon: "waveform", label: isKo ? "미디어" : "Media")
+                notchModeChip(.iceBar, icon: "menubar.rectangle", label: isKo ? "메뉴바" : "Ice Bar")
+            }
+
+            Spacer(minLength: 4)
+
+            if let note = controller.statusNote {
+                Text(note)
+                    .font(M.Fonts.caption)
+                    .foregroundStyle(M.ok)
+                    .lineLimit(1)
+            }
+
+            Button {
+                controller.hide()
+            } label: {
+                Glyph("xmark", 10.5)
+                    .foregroundStyle(Color.white.opacity(0.75))
+                    .frame(width: 24, height: 24)
+                    .background(Color.white.opacity(0.10), in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func notchModeChip(_ mode: NotchOverlayMode, icon: String, label: String) -> some View {
+        let selected = controller.activeMode == mode
+        return Button {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                controller.activeMode = mode
+                controller.syncFromBrokers()
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Glyph(icon, 10.5)
+                Text(label)
+                    .font(M.Fonts.small.monospacedDigit())
+                    .lineLimit(1)
+            }
+            .foregroundStyle(selected ? .white : Color.white.opacity(0.65))
+            .padding(.horizontal, 10)
+            .frame(height: 25)
+            .background(selected ? M.primaryFill : Color.white.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var shelfBody: some View {
+        VStack(spacing: 10) {
+            if controller.items.isEmpty {
+                VStack(spacing: 6) {
+                    Glyph("arrow.down.doc.fill", 22)
+                        .foregroundStyle(isDropTargeted ? M.ok : M.accent)
+                    Text(isKo ? "파일·URL·텍스트를 노치 선반으로 드롭" : "Drop files, URLs, or text onto Notch Shelf")
+                        .font(M.Fonts.label)
+                        .foregroundStyle(.white)
+                    Text(isKo ? "원본 참조 전용 · SSD 중복 복사 0 B" : "Reference-only stack · Zero SSD copy")
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(Color.white.opacity(0.58))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    (isDropTargeted ? M.ok.opacity(0.20) : Color.white.opacity(0.06)),
+                    in: M.shape(14)
+                )
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(controller.items) { item in
+                            notchItemTile(item)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .frame(maxHeight: .infinity)
+            }
+
+            HStack(spacing: 6) {
+                notchActionButton("doc.zipper", isKo ? "ZIP" : "ZIP") {
+                    let res = NotchShelfBroker.shared.compressItemsToZIP()
+                    switch res {
+                    case .success(let zipURL):
+                        _ = NotchShelfBroker.shared.addFileURLs([zipURL])
+                        controller.syncFromBrokers()
+                        controller.statusNote = zipURL.lastPathComponent
+                    case .failure:
+                        controller.statusNote = isKo ? "파일 필요" : "Need files"
+                    }
+                }
+                notchActionButton("airplayaudio", "AirDrop") {
+                    _ = NotchShelfBroker.shared.shareViaAirDrop()
+                }
+                notchActionButton("eye", isKo ? "미리보기" : "QuickLook") {
+                    _ = NotchShelfBroker.shared.openQuickLook()
+                }
+                notchActionButton("wifi", controller.lanSession.isRunning ? ":\(controller.lanSession.port)" : "LAN") {
+                    if controller.lanSession.isRunning {
+                        NotchShelfBroker.shared.stopLANShare()
+                    } else {
+                        _ = NotchShelfBroker.shared.startLANShare()
+                    }
+                    controller.syncFromBrokers()
+                }
+                Spacer(minLength: 4)
+                if !controller.items.isEmpty {
+                    notchActionButton("trash", isKo ? "비우기" : "Clear", destructive: true) {
+                        NotchShelfBroker.shared.clearItems()
+                        controller.syncFromBrokers()
+                    }
+                }
+            }
+        }
+    }
+
+    private func notchItemTile(_ item: NotchShelfItem) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Glyph(item.iconSymbol, 16)
+                    .foregroundStyle(FlagshipPalette.secondary)
+                Spacer()
+                Button {
+                    NotchShelfBroker.shared.removeItem(id: item.id)
+                    controller.syncFromBrokers()
+                } label: {
+                    Glyph("xmark", 9)
+                        .foregroundStyle(Color.white.opacity(0.6))
+                }
+                .buttonStyle(.plain)
+            }
+            Text(item.title)
+                .font(M.Fonts.caption)
+                .foregroundStyle(.white)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            Text(M.formatBytes(Int64(item.sizeBytes)))
+                .font(M.Fonts.mono(9.5))
+                .foregroundStyle(Color.white.opacity(0.6))
+        }
+        .padding(9)
+        .frame(width: 112, height: 96, alignment: .topLeading)
+        .background(Color.white.opacity(0.09), in: M.shape(12))
+        .onDrag {
+            defer { NotchShelfBroker.shared.handleDragOutCompleted(itemID: item.id) }
+            if let fileURL = item.fileURL {
+                return NSItemProvider(contentsOf: fileURL) ?? NSItemProvider(object: fileURL as NSURL)
+            }
+            if let urlStr = item.urlString, let url = URL(string: urlStr) {
+                return NSItemProvider(object: url as NSURL)
+            }
+            return NSItemProvider(object: (item.textContent ?? item.title) as NSString)
+        }
+    }
+
+    private var mediaBody: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                ZStack {
+                    M.shape(12)
+                        .fill(LinearGradient(colors: [M.primaryFill.opacity(0.85), FlagshipPalette.indigo.opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Glyph(controller.media.isPlaying ? "music.note" : "play.rectangle.fill", 22)
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 56, height: 56)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(controller.media.hasTrack ? controller.media.title : (isKo ? "재생 중인 미디어 없음" : "Nothing Playing"))
+                        .font(M.Fonts.title)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(controller.media.artist.isEmpty ? (isKo ? "Apple Music · Spotify 연동" : "Apple Music · Spotify Ready") : controller.media.artist)
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(Color.white.opacity(0.68))
+                        .lineLimit(1)
+                    if !controller.media.album.isEmpty {
+                        Text(controller.media.album)
+                            .font(M.Fonts.caption)
+                            .foregroundStyle(Color.white.opacity(0.48))
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+
+                // 기능성 오디오 파형 바 (Canvas)
+                Canvas { ctx, size in
+                    let bars = [0.35, 0.78, 0.55, 0.92, 0.44]
+                    let w: CGFloat = 3.5
+                    let gap: CGFloat = 3.0
+                    for (i, amp) in bars.enumerated() {
+                        let scale = controller.media.isPlaying ? amp : 0.22
+                        let h = max(4, size.height * scale)
+                        let rect = CGRect(x: CGFloat(i) * (w + gap), y: (size.height - h) / 2, width: w, height: h)
+                        ctx.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(M.ok))
+                    }
+                }
+                .frame(width: 32, height: 26)
+            }
+            .padding(12)
+            .background(Color.white.opacity(0.07), in: M.shape(14))
+
+            HStack(spacing: 14) {
+                mediaControlButton("backward.fill") {
+                    _ = NotchShelfBroker.shared.sendMediaCommand(.previousTrack)
+                    controller.syncFromBrokers()
+                }
+                mediaControlButton(controller.media.isPlaying ? "pause.fill" : "play.fill", primary: true) {
+                    _ = NotchShelfBroker.shared.sendMediaCommand(.togglePlayPause)
+                    controller.syncFromBrokers()
+                }
+                mediaControlButton("forward.fill") {
+                    _ = NotchShelfBroker.shared.sendMediaCommand(.nextTrack)
+                    controller.syncFromBrokers()
+                }
+            }
+        }
+    }
+
+    private func mediaControlButton(_ symbol: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Glyph(symbol, primary ? 16 : 13.5)
+                .foregroundStyle(.white)
+                .frame(width: primary ? 46 : 36, height: 34)
+                .background(primary ? M.primaryFill : Color.white.opacity(0.10), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var iceBarBody: some View {
+        let hiddenItems = controller.menuBarAnalysis.items.filter { $0.isHiddenBehindNotch || $0.section != .visible }
+        let displayItems = hiddenItems.isEmpty ? Array(controller.menuBarAnalysis.items.prefix(8)) : hiddenItems
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(isKo ? "세컨더리 메뉴바 (Ice Bar)" : "Secondary Menu Bar (Ice Bar)")
+                    .font(M.Fonts.label)
+                    .foregroundStyle(.white)
+                Spacer()
+                Text(isKo ? "우측 안전폭 \(Int(controller.menuBarAnalysis.geometry.rightSafeWidth))pt" : "Right Safe \(Int(controller.menuBarAnalysis.geometry.rightSafeWidth))pt")
+                    .font(M.Fonts.mono(10.5))
+                    .foregroundStyle(M.ok)
+            }
+
+            if displayItems.isEmpty {
+                Text(isKo ? "감지된 메뉴바 오버플로 항목이 없습니다." : "No menu bar overflow items detected.")
+                    .font(M.Fonts.caption)
+                    .foregroundStyle(Color.white.opacity(0.62))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(displayItems) { entry in
+                            HStack(spacing: 6) {
+                                AppGlyph(bundle: entry.bundleID, size: 16)
+                                Text(entry.ownerName)
+                                    .font(M.Fonts.caption)
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(Color.white.opacity(0.10), in: M.shape(10))
+                        }
+                    }
+                }
+            }
+
+            HStack {
+                let collapsed = controller.menuBarAnalysis.config.isCollapsed
+                notchActionButton(collapsed ? "chevron.right.circle" : "chevron.left.circle", collapsed ? (isKo ? "숨김 아이콘 펼치기" : "Expand Hidden") : (isKo ? "오버플로 접기" : "Collapse Overflow")) {
+                    MenuBarManagerBroker.shared.setSeparatorEnabled(true)
+                    MenuBarManagerBroker.shared.toggleOverflowCollapsed()
+                    controller.syncFromBrokers()
+                }
+                Spacer()
+                notchActionButton("arrow.clockwise", isKo ? "다시 스캔" : "Rescan") {
+                    controller.syncFromBrokers()
+                }
+            }
+        }
+    }
+
+    private func notchActionButton(_ icon: String, _ title: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Glyph(icon, 11)
+                Text(title)
+                    .font(M.Fonts.caption.monospacedDigit())
+                    .lineLimit(1)
+            }
+            .foregroundStyle(destructive ? M.danger : .white)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background((destructive ? M.danger.opacity(0.18) : Color.white.opacity(0.11)), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Ultra-Slim Notch HUD View (Volume / Brightness / AirPods / Drop)
+
+struct NotchCompactHUDView: View {
+    let notification: NotchHUDNotification
+    let lang: ResolvedLanguage
+
+    private var iconSymbol: String {
+        switch notification.kind {
+        case .volume: return "speaker.wave.2.fill"
+        case .brightness: return "sun.max.fill"
+        case .airpods: return "airpodspro"
+        case .lanShare: return "wifi"
+        case .shelfDrop: return "tray.and.arrow.down.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch notification.kind {
+        case .volume: return M.accent
+        case .brightness: return FlagshipPalette.amber
+        case .airpods: return M.ok
+        case .lanShare: return FlagshipPalette.cyan
+        case .shelfDrop: return FlagshipPalette.indigo
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Glyph(iconSymbol, 14)
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 26)
+                .background(tint.opacity(0.18), in: Circle())
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(notification.title)
+                    .font(M.Fonts.small)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if !notification.subtitle.isEmpty {
+                    Text(notification.subtitle)
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(Color.white.opacity(0.65))
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            if let level = notification.level {
+                let pct = Int((max(0, min(1, level)) * 100).rounded())
+                HStack(spacing: 6) {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.16))
+                            Capsule()
+                                .fill(tint)
+                                .frame(width: max(4, geo.size.width * max(0, min(1, level))))
+                        }
+                    }
+                    .frame(width: 66, height: 5)
+                    Text("\(pct)%")
+                        .font(M.Fonts.mono(10.5))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(M.tint(0x0B101B).opacity(0.95), in: Capsule())
+        .preferredColorScheme(.dark)
+    }
+}
