@@ -10,6 +10,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.0.1] - 2026-12-27
+
+### Added
+- **MX Mouse Pro Explicit HID++ 2.0 Release Undivert**: Added `HIDPP20Codec.buildHardwareReleasePackets` and `LogitechHIDPPBroker.releaseHardwareDiversionsBeforeClose` so tearing down or uninstalling `modiv.mxmouse` automatically sends explicit undivert packets for all 4 managed buttons (`0x00C3`, `0x00C4`, `0x005B`, `0x005D`), thumb wheel, and HiRes wheel right before closing the `IOHIDManager` channel (with optional factory SmartShift/1000 DPI restore), returning the mouse to default hardware behavior immediately without toggling its power switch.
+- **Beginner 3-Step Quick Install Guide**: Added direct DMG download instructions and Gatekeeper guidance at the top of all 4 READMEs (`EN`, `KO`, `JA`, `ZH-CN`).
+
+---
+
 ## [1.0.0] - 2026-12-27
 
 ### Added

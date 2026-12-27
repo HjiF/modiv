@@ -1101,9 +1101,11 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
         LogitechHIDPPBroker.shared.stopHIDChannel()
     }
 
-    public func teardown() {
+    public func teardown(resetHardwareToFactory: Bool = false) {
+        // HID 채널을 닫기 전에 divert된 버튼·엄지 휠을 먼저 하드웨어 기본 상태로 복원한다.
+        _ = LogitechHIDPPBroker.shared.releaseHardwareDiversionsBeforeClose(resetDPI: resetHardwareToFactory)
         stop()
-        LogitechHIDPPBroker.shared.teardown()
+        LogitechHIDPPBroker.shared.teardown(resetHardwareToFactory: false)
         lock.lock()
         pointerCurve = MXPointerCurveProcessor()
         scrollState = MXMagSpeedScrollState()

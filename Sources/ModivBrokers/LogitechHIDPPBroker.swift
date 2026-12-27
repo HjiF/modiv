@@ -620,6 +620,78 @@ public enum HIDPP20Codec {
         return buildLongReport(deviceIndex: deviceIndex, featureIndex: featureIndex, functionID: 1, params: [clamped])
     }
 
+    /// 모듈 종료·삭제 시 HID++ 채널 종료 직전에 보낼 버튼 undivert · 휠 복원(및 선택적 DPI/SmartShift 공장값 복구) 패킷 시퀀스를 생성한다.
+    public static func buildHardwareReleasePackets(
+        deviceIndex: UInt8 = directDeviceIndex,
+        featureIndexes: [HIDPPFeatureID: UInt8],
+        resetDPI: Bool = false
+    ) -> [[UInt8]] {
+        var packets: [[UInt8]] = []
+        if let reprogIdx = featureIndexes[.reprogControlsV4] {
+            let managedCIDs: [MXControlID] = [.thumbGesture, .modeShiftTop, .wheelTiltLeft, .wheelTiltRight]
+            for cid in managedCIDs {
+                packets.append(
+                    encodeSetCIDReporting(
+                        deviceIndex: deviceIndex,
+                        featureIndex: reprogIdx,
+                        cid: cid,
+                        divert: false,
+                        rawXY: false
+                    )
+                )
+            }
+        }
+        if let thumbIdx = featureIndexes[.thumbWheel] {
+            packets.append(
+                encodeSetThumbWheelReporting(
+                    deviceIndex: deviceIndex,
+                    featureIndex: thumbIdx,
+                    divert: false,
+                    invert: false
+                )
+            )
+        }
+        if let hiResIdx = featureIndexes[.hiResWheel] {
+            packets.append(
+                encodeSetHiResWheelMode(
+                    deviceIndex: deviceIndex,
+                    featureIndex: hiResIdx,
+                    hiRes: false,
+                    invert: false,
+                    divert: false
+                )
+            )
+        }
+        if resetDPI {
+            if let enhIdx = featureIndexes[.smartShiftEnhanced] {
+                packets.append(
+                    encodeSetSmartShiftEnhanced(
+                        deviceIndex: deviceIndex,
+                        featureIndex: enhIdx,
+                        wheelMode: .ratchet,
+                        smartShiftEnabled: true,
+                        sensitivity: 30,
+                        torque: 50
+                    )
+                )
+            } else if let legIdx = featureIndexes[.smartShiftLegacy] {
+                packets.append(
+                    encodeSetSmartShiftLegacy(
+                        deviceIndex: deviceIndex,
+                        featureIndex: legIdx,
+                        wheelMode: .ratchet,
+                        smartShiftEnabled: true,
+                        sensitivity: 30
+                    )
+                )
+            }
+            if let dpiIdx = featureIndexes[.adjustableDPI] {
+                packets.append(encodeSetSensorDPI(deviceIndex: deviceIndex, featureIndex: dpiIdx, dpi: 1000))
+            }
+        }
+        return packets
+    }
+
     // MARK: - Response & Notification Decoders
 
     public static func decodeFeatureIndex(report: [UInt8]) -> UInt8? {
@@ -1081,7 +1153,8 @@ public final class LogitechHIDPPBroker: @unchecked Sendable {
         }
     }
 
-    public func teardown() {
+    public func teardown(resetHardwareToFactory: Bool = false) {
+        _ = releaseHardwareDiversionsBeforeClose(resetDPI: resetHardwareToFactory)
         stopHIDChannel()
         lock.lock()
         featureIndexes.removeAll()
@@ -1090,6 +1163,29 @@ public final class LogitechHIDPPBroker: @unchecked Sendable {
         lastHardwareDPI = nil
         lastWriteError = nil
         lock.unlock()
+    }
+
+    /// 채널 종료·모듈 삭제 직전에 divert 해둔 버튼/엄지 휠을 하드웨어 기본 동작으로 복원한다.
+    /// `resetDPI == true`일 때는 SmartShift 기본값 및 1000 DPI까지 함께 원복한다.
+    @discardableResult
+    public func releaseHardwareDiversionsBeforeClose(resetDPI: Bool = false) -> Int {
+        guard isChannelOpen else { return 0 }
+        lock.lock()
+        let indexes = featureIndexes
+        lock.unlock()
+        guard !indexes.isEmpty else { return 0 }
+        let packets = HIDPP20Codec.buildHardwareReleasePackets(
+            deviceIndex: currentDeviceIndex(),
+            featureIndexes: indexes,
+            resetDPI: resetDPI
+        )
+        var sent = 0
+        for pkt in packets {
+            if sendReport(pkt, summary: "Teardown HID++ release/undivert") {
+                sent += 1
+            }
+        }
+        return sent
     }
 
     // MARK: - Feature Discovery & Hardware Register Writes
