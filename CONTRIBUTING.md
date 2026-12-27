@@ -1,6 +1,6 @@
 # Contributing to Modiv
 
-Thank you for your interest in contributing to **Modiv**! Modiv is 100% free and open source under the MIT License, built to replace dozens of heavy macOS background utilities with one ultra-lightweight native Swift + Rust app.
+Thank you for your interest in contributing to **Modiv**! Modiv is 100% free and open source under the GNU General Public License v3.0 (GPL-3.0), built to replace dozens of heavy macOS background utilities with one ultra-lightweight native Swift + Rust app.
 
 ## Branching & Release Workflow
 

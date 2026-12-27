@@ -116,11 +116,29 @@ import SwiftUI
             applyAppearance(appState.appearanceMode)
             host.refreshMenuBarBadge()
             CoreDaemonController.shared.reconcileOnUILaunch(host: host)
+            let runningVersion = ModivCommunityConfig.currentAppVersion
+            let prevVersion = try? host.vault.getKV(pluginID: "_host", key: "last_launched_app_version")
+            try? host.vault.setKV(pluginID: "_host", key: "last_launched_app_version", value: runningVersion)
+            if let prevVersion, !prevVersion.isEmpty,
+               ModivCommunityClient.isNewerVersion(runningVersion, than: prevVersion) {
+                appState.showToast(
+                    appState.lang == .ko
+                        ? "Modiv v\(runningVersion) 업데이트가 완료되었습니다 (v\(prevVersion) -> v\(runningVersion))"
+                        : "Modiv updated to v\(runningVersion) (from v\(prevVersion))"
+                )
+            }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let updatedCount = await self.host.checkForUpdates(includeRemote: false)
+                let updatedCount = await self.host.checkForUpdates(includeRemote: true)
                 if updatedCount > 0 && self.host.autoUpdateEnabled {
-                    _ = self.host.updateAllPlugins()
+                    let applied = await self.host.updateAllPluginsAsync()
+                    if applied > 0 {
+                        self.appState.showToast(
+                            self.appState.lang == .ko
+                                ? "\(applied)개 모듈이 최신 버전으로 자동 업데이트되었습니다"
+                                : "Auto-updated \(applied) tools to latest versions"
+                        )
+                    }
                 }
             }
         } catch {

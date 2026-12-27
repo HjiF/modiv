@@ -112,8 +112,10 @@ struct MarketplaceView: View {
                     if host.availableUpdates.isEmpty {
                         runUpdateCheck()
                     } else {
-                        let n = host.updateAllPlugins()
-                        appState.showToast(isKo ? "\(n)개 모듈 최신 버전으로 업데이트 완료" : "Updated \(n) tools")
+                        Task { @MainActor in
+                            let n = await host.updateAllPluginsAsync()
+                            appState.showToast(isKo ? "\(n)개 모듈 최신 버전으로 업데이트 완료" : "Updated \(n) tools")
+                        }
                     }
                 }
 
@@ -324,7 +326,7 @@ struct MarketplaceView: View {
             let count = await host.checkForUpdates(includeRemote: true)
             if count > 0 {
                 if host.autoUpdateEnabled {
-                    let applied = host.updateAllPlugins()
+                    let applied = await host.updateAllPluginsAsync()
                     appState.showToast(isKo ? "\(applied)개 모듈 자동 업데이트 완료" : "Auto-updated \(applied) tools")
                 } else {
                     appState.showToast(isKo ? "업데이트 가능한 모듈 \(count)개 발견" : "\(count) updates available")

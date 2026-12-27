@@ -203,7 +203,7 @@ struct PinnedAnnouncementBanner: View {
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 Action("arrow.down.circle", appState.t("common.details"), kind: .primary) {
-                    appState.showCommunityCenter = true
+                    appState.selectedTab = .settings
                 }
             }
             .padding(.horizontal, 14)
@@ -220,7 +220,7 @@ struct PinnedAnnouncementBanner: View {
                 Spacer(minLength: 6)
                 Action("arrow.up.right", appState.t("common.details"), kind: .soft) {
                     appState.markAnnouncementRead(banner.id)
-                    appState.showCommunityCenter = true
+                    appState.showAnnouncementsSheet = true
                 }
                 Tool("xmark", appState.t("common.dismiss"), side: 24) {
                     appState.dismissBanner(banner.id)
@@ -297,160 +297,94 @@ struct StoreStarSupportBanner: View {
     }
 }
 
-/// 공지사항 · GitHub Releases 자동 업데이트 · 모듈 버그신고/신규모듈 신청 통합 센터 시트.
-struct ModivCommunityCenterSheet: View {
-    @ObservedObject var host: PluginHost
+/// 사이드바 하단 [지원] 전용 시트 — 피드백·신규모듈 신청·이메일·GitHub Star 응원을 2x2 그리드로 정돈한다.
+struct ModivSupportSheet: View {
     @ObservedObject var appState: ModivAppState
     let onDismiss: () -> Void
-
-    private var isKo: Bool { appState.lang == .ko }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Glyph("megaphone.fill", 16)
+                Glyph("lifepreserver.fill", 15)
                     .foregroundStyle(M.accent)
                     .frame(width: 34, height: 34)
                     .background(M.accent.opacity(0.14), in: M.shape(10))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(appState.t("community.center_title"))
+                    Text(appState.t("support.title"))
                         .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(M.ink)
-                    Text("Modiv v\(ModivCommunityConfig.currentAppVersion) · \(ModivCommunityConfig.macOSVersionString) · MIT Open Source")
+                    Text("Modiv v\(ModivCommunityConfig.currentAppVersion) · \(ModivCommunityConfig.macOSVersionString) · GPL-3.0")
                         .font(M.Fonts.caption)
                         .foregroundStyle(M.sub)
                 }
+
                 Spacer()
-                Tool("arrow.clockwise", appState.t("common.refresh"), side: 28) {
-                    appState.refreshCommunityFeeds(checkUpdates: true)
-                }
+
                 Tool("xmark", appState.t("common.close"), side: 28) {
                     onDismiss()
                 }
             }
 
-            // 1. 앱 자동 업데이트 카드 (GitHub Releases 연동)
-            appUpdateCard
-
-            // 1.5 무료 오픈소스 GitHub Star 응원 카드
-            starSupportCard
-
-            // 2. 공지사항 피드 (catalog/announcements.json)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(appState.t("community.announcements"))
-                        .font(M.Fonts.title)
-                        .foregroundStyle(M.ink)
-                    if appState.unreadAnnouncementCount > 0 {
-                        StatusPill(label: "\(appState.unreadAnnouncementCount)", tone: .accent)
-                    }
-                    Spacer()
-                    if appState.unreadAnnouncementCount > 0 {
-                        Action("checkmark.circle", appState.t("community.mark_all_read"), kind: .soft) {
-                            appState.markAllAnnouncementsRead()
-                        }
-                    }
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                spacing: 10
+            ) {
+                supportActionCard(
+                    icon: "plus.app.fill",
+                    tint: M.accent,
+                    title: appState.t("store.request_module"),
+                    subtitle: appState.t("support.new_module_sub")
+                ) {
+                    appState.openFeedback(kind: .newModuleRequest)
                 }
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 9) {
-                        ForEach(appState.announcements) { item in
-                            announcementRow(item)
-                        }
-                    }
+                supportActionCard(
+                    icon: "ant.fill",
+                    tint: FlagshipPalette.rose,
+                    title: appState.t("community.report_bug"),
+                    subtitle: appState.t("support.bug_sub")
+                ) {
+                    appState.openFeedback(kind: .bugReport)
                 }
-                .frame(maxHeight: 230)
-            }
 
-            // 3. 원클릭 피드백 · 신규 모듈 신청 · 오픈소스 링크
-            VStack(alignment: .leading, spacing: 8) {
-                Text(appState.t("community.feedback_section"))
-                    .font(M.Fonts.title)
-                    .foregroundStyle(M.ink)
+                supportActionCard(
+                    icon: "lightbulb.fill",
+                    tint: FlagshipPalette.indigo,
+                    title: appState.t("community.feature_request"),
+                    subtitle: appState.t("support.feature_sub")
+                ) {
+                    appState.openFeedback(kind: .featureRequest)
+                }
 
-                FlowChipLayout(spacing: 8, rowSpacing: 8) {
-                    Action("plus.app.fill", appState.t("store.request_module"), kind: .primary) {
-                        appState.openFeedback(kind: .newModuleRequest)
-                    }
-                    Action("ant.fill", appState.t("community.report_bug"), kind: .soft) {
-                        appState.openFeedback(kind: .bugReport)
-                    }
-                    Action("lightbulb.fill", appState.t("community.feature_request"), kind: .soft) {
-                        appState.openFeedback(kind: .featureRequest)
-                    }
-                    Action("star.fill", appState.formattedStarCount.map { "GitHub Star (\($0))" } ?? appState.t("star.cta_button"), kind: .soft) {
-                        appState.openGitHubStar()
-                    }
-                    Action("heart.fill", appState.t("community.sponsors"), kind: .soft) {
-                        NSWorkspace.shared.open(ModivCommunityConfig.sponsorsWebURL)
-                    }
-                    Action("envelope.fill", appState.t("community.email_support"), kind: .soft) {
-                        NSWorkspace.shared.open(ModivFeedbackRouter.supportMailURL(subject: "Modiv Feedback"))
-                    }
+                supportActionCard(
+                    icon: "envelope.fill",
+                    tint: M.ok,
+                    title: appState.t("community.email_support"),
+                    subtitle: appState.t("support.email_sub")
+                ) {
+                    NSWorkspace.shared.open(ModivFeedbackRouter.supportMailURL(subject: "Modiv Feedback"))
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(M.over, in: M.shape(14))
-        }
-        .padding(20)
-        .frame(width: 580)
-        .background(M.canvas)
-        .onAppear {
-            appState.refreshCommunityFeeds(checkUpdates: false)
-        }
-    }
 
-    private var starSupportCard: some View {
-        HStack(spacing: 10) {
-            Glyph("star.fill", 14)
-                .foregroundStyle(M.warn)
-                .frame(width: 30, height: 30)
-                .background(M.warn.opacity(0.15), in: M.shape(9))
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(appState.t("star.hero_title"))
-                        .font(M.Fonts.title)
-                        .foregroundStyle(M.ink)
-                    if let starBadge = appState.formattedStarCount {
-                        StatusPill(label: starBadge, icon: "star.fill", tone: .warn)
-                    }
-                }
-                Text(appState.t("star.hero_sub"))
-                    .font(M.Fonts.caption)
-                    .foregroundStyle(M.sub)
-                    .lineLimit(2)
-            }
-
-            Spacer(minLength: 6)
-
-            if appState.hasStarredGitHub {
-                StatusPill(label: appState.t("star.starred_badge"), icon: "checkmark.seal.fill", tone: .ok)
-            } else {
-                Primary(title: appState.t("star.cta_button"), icon: "star.fill") {
-                    appState.openGitHubStar()
-                }
-            }
-        }
-        .padding(14)
-        .background(M.over, in: M.shape(14))
-    }
-
-    private var appUpdateCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+            // 하단 단일 오픈소스 응원 바 (중복 버튼 제거)
             HStack(spacing: 10) {
-                Glyph("arrow.triangle.2.circlepath", 14)
-                    .foregroundStyle(M.accent)
-                    .frame(width: 30, height: 30)
-                    .background(M.accent.opacity(0.14), in: M.shape(9))
+                Glyph("star.fill", 14)
+                    .foregroundStyle(M.warn)
+                    .frame(width: 32, height: 32)
+                    .background(M.warn.opacity(0.15), in: M.shape(9))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(appState.t("community.app_update_title"))
-                        .font(M.Fonts.title)
-                        .foregroundStyle(M.ink)
-                    Text(updateStatusLine)
+                    HStack(spacing: 6) {
+                        Text(appState.t("star.hero_title"))
+                            .font(M.Fonts.label)
+                            .fontWeight(.bold)
+                            .foregroundStyle(M.ink)
+                        if let starBadge = appState.formattedStarCount {
+                            StatusPill(label: starBadge, icon: "star.fill", tone: .warn)
+                        }
+                    }
+                    Text(appState.t("star.hero_sub"))
                         .font(M.Fonts.caption)
                         .foregroundStyle(M.sub)
                         .lineLimit(2)
@@ -458,107 +392,62 @@ struct ModivCommunityCenterSheet: View {
 
                 Spacer(minLength: 6)
 
-                switch appState.updateState {
-                case .checking, .downloading:
-                    ProgressView().controlSize(.small)
-                case .updateAvailable(let rel):
-                    Primary(title: L10n.tf("community.update_download", lang: appState.lang, rel.version), icon: "arrow.down.circle") {
-                        appState.downloadAndOpenUpdate(rel)
-                    }
-                case .downloaded(let fileURL, _):
-                    Primary(title: appState.t("community.update_open_installer"), icon: "folder.fill") {
-                        NSWorkspace.shared.open(fileURL)
-                    }
-                default:
-                    Action("arrow.clockwise", appState.t("community.update_check"), kind: .soft) {
-                        Task { await appState.checkForAppUpdate(userInitiated: true) }
+                if appState.hasStarredGitHub {
+                    StatusPill(label: appState.t("star.starred_badge"), icon: "checkmark.seal.fill", tone: .ok)
+                } else {
+                    Primary(title: appState.t("star.cta_button"), icon: "star.fill") {
+                        appState.openGitHubStar()
                     }
                 }
-            }
 
-            if case .updateAvailable(let rel) = appState.updateState, !rel.releaseNotes.isEmpty {
-                Text(rel.releaseNotes.prefix(240))
-                    .font(M.Fonts.caption)
-                    .foregroundStyle(M.sub)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(M.card, in: M.shape(10))
-            }
-        }
-        .padding(14)
-        .background(M.over, in: M.shape(14))
-    }
-
-    private var updateStatusLine: String {
-        switch appState.updateState {
-        case .idle:
-            return "v\(ModivCommunityConfig.currentAppVersion) · \(appState.t("settings.auto_check_app"))"
-        case .checking:
-            return appState.t("community.update_checking")
-        case .upToDate(let cur):
-            return L10n.tf("community.update_latest", lang: appState.lang, cur)
-        case .updateAvailable(let rel):
-            return L10n.tf("community.update_available", lang: appState.lang, rel.version)
-        case .downloading:
-            return appState.t("community.update_downloading")
-        case .downloaded(_, let verified):
-            return "\(appState.t("community.update_open_installer"))\(verified ? " (SHA-256 OK)" : "")"
-        case .failed(let msg):
-            return msg
-        }
-    }
-
-    private func announcementRow(_ item: ModivAnnouncement) -> some View {
-        let isUnread = !appState.readAnnouncementIDs.contains(item.id)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                if isUnread {
-                    Circle().fill(M.accent).frame(width: 7, height: 7)
+                Tool("heart.fill", appState.t("community.sponsors"), side: 30) {
+                    NSWorkspace.shared.open(ModivCommunityConfig.sponsorsWebURL)
                 }
-                StatusPill(label: severityLabel(item.severity), tone: item.severity == .warning ? .warn : (item.severity == .release ? .accent : .ok))
-                Text(item.title(isKo: isKo))
-                    .font(M.Fonts.label)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(M.ink)
-                    .lineLimit(2)
-                Spacer(minLength: 4)
-                Text(item.publishedAt)
-                    .font(M.Fonts.mono(10))
-                    .foregroundStyle(M.quiet)
             }
+            .padding(13)
+            .background(M.over, in: M.shape(14))
+        }
+        .padding(20)
+        .frame(width: 540)
+        .background(M.canvas)
+    }
 
-            Text(item.body(isKo: isKo))
-                .font(M.Fonts.caption)
-                .foregroundStyle(M.sub)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if let label = item.actionLabel(isKo: isKo),
-               let urlStr = item.actionURL,
-               let url = URL(string: urlStr) {
+    private func supportActionCard(
+        icon: String,
+        tint: Color,
+        title: String,
+        subtitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Action("arrow.up.right", label, kind: .soft) {
-                        appState.markAnnouncementRead(item.id)
-                        NSWorkspace.shared.open(url)
-                    }
+                    Glyph(icon, 14)
+                        .foregroundStyle(tint)
+                        .frame(width: 30, height: 30)
+                        .background(tint.opacity(0.14), in: M.shape(9))
                     Spacer()
+                    Glyph("arrow.up.right", 10.5)
+                        .foregroundStyle(M.quiet)
                 }
-                .padding(.top, 2)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(M.card, in: M.shape(13))
-        .onTapGesture {
-            appState.markAnnouncementRead(item.id)
-        }
-    }
 
-    private func severityLabel(_ s: ModivAnnouncementSeverity) -> String {
-        switch s {
-        case .release: return appState.t("community.sev_release")
-        case .warning: return appState.t("community.sev_warning")
-        case .event: return appState.t("community.sev_event")
-        case .info: return appState.t("community.sev_info")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(M.Fonts.title)
+                        .foregroundStyle(M.ink)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(M.sub)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(13)
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .background(M.card, in: M.shape(14))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }

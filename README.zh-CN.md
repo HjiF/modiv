@@ -13,7 +13,7 @@
 <br />
 
 [![GitHub Stars](https://img.shields.io/github/stars/ezBuilder/modiv?style=for-the-badge&color=F59E0B&label=GitHub%20Star)](https://github.com/ezBuilder/modiv/stargazers)
-[![License: MIT](https://img.shields.io/badge/License-MIT-0EA5E9?style=for-the-badge)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-2563EB?style=for-the-badge)](Package.swift)
 [![Flagships](https://img.shields.io/badge/官方精选商店-26款旗舰-0284C7?style=for-the-badge)](#26-款原生旗舰模块)
@@ -48,7 +48,7 @@
 
 大多数 Mac 效率用户会同时安装 **10~20 个常驻后台工具**（剪贴板、窗口分屏、外接显示器 DDC、MX Master 驱动、电池限充、磁盘清理、音频混音），导致数 GB 内存常驻浪费以及 `~/Library` 残留无数配置文件。
 
-**Modiv** 以 **MIT 开源协议** 将这些能力整合进单个超轻量原生应用。
+**Modiv** 以 **GPL-3.0 开源协议** 将这些能力整合进单个超轻量原生应用。
 
 | 对比维度 | 20~36 款独立工具 | **Modiv** |
 |---|---:|---:|
@@ -56,7 +56,7 @@
 | **实测内存 (`phys_footprint`)** | 1.5 GB ~ 3.0 GB+ | **约 47 MB** |
 | **卸载残留** | 散落在 `~/Library/Preferences` 与缓存目录 | **0 Bytes**（单一 Vault 彻底隔离） |
 | **隐私与安全** | 强制账号或云端遥测 | **100% 本地运行 · 开源可审计** |
-| **年度成本** | **$1,228 / 年** | **$0 永久免费（MIT）** |
+| **年度成本** | **$1,228 / 年** | **$0 永久免费（GPL-3.0）** |
 
 ---
 

@@ -355,13 +355,35 @@ public enum L10n {
 
         // GitHub Star Support
         "star.nudge_title": "설치한 %1$d개 모듈로 연간 약 $%2$d 유료 앱을 무료로 대체 중",
-        "star.nudge_sub": "Modiv는 100% 무료·광고 없는 MIT 오픈소스입니다. GitHub Star 한 번이 개발을 계속하게 만듭니다.",
+        "star.nudge_sub": "Modiv는 100% 무료·광고 없는 GPL-3.0 오픈소스입니다. GitHub Star 한 번이 개발을 계속하게 만듭니다.",
         "star.cta_button": "GitHub Star 누르기",
         "star.already_starred": "이미 눌렀어요",
         "star.thanks_toast": "GitHub 페이지가 열렸습니다 · 우측 상단 Star 버튼으로 응원해 주세요",
         "star.hero_title": "무료 오픈소스 Modiv 응원하기",
         "star.hero_sub": "계정 없음 · 광고 없음 · 삭제 0 Bytes — 도움이 되셨다면 GitHub Star 한 번 눌러주세요.",
-        "star.starred_badge": "Star 응원 감사해요"
+        "star.starred_badge": "Star 응원 감사해요",
+
+        // Support & Announcements Split
+        "sidebar.support": "지원",
+        "support.title": "지원 · 피드백",
+        "support.new_module_sub": "공식 스토어에 원하는 Mac 도구 제안",
+        "support.bug_sub": "시스템 정보 자동 입력 후 즉시 접수",
+        "support.feature_sub": "기존 모듈 개선 · 단축키 · 옵션 제안",
+        "support.email_sub": "보안 제보 및 개발자 직접 문의",
+        "announcements.empty": "등록된 공지사항이 없습니다",
+
+        // Bulletin Board & Changelog Reader
+        "board.search_placeholder": "제목 · 버전 · 내용 검색...",
+        "board.prev_page": "이전",
+        "board.next_page": "다음",
+        "board.page_summary": "%1$d-%2$d / 총 %3$d건",
+        "board.prev_post": "이전 글",
+        "board.next_post": "다음 글",
+        "board.pinned": "고정",
+        "board.select_prompt": "목록에서 게시글을 선택하세요",
+        "board.no_results": "검색 조건에 맞는 게시글이 없습니다",
+        "board.copy_body": "본문 복사",
+        "board.changelog": "체인지로그"
     ]
 
     public static let enTable: [String: String] = [
@@ -603,13 +625,35 @@ public enum L10n {
 
         // GitHub Star Support
         "star.nudge_title": "Replacing ~$%2$d/yr of paid apps with %1$d free modules",
-        "star.nudge_sub": "Modiv is 100% free, ad-free MIT open source. A quick GitHub Star helps more Mac users discover it.",
+        "star.nudge_sub": "Modiv is 100% free, ad-free GPL-3.0 open source. A quick GitHub Star helps more Mac users discover it.",
         "star.cta_button": "Star on GitHub",
         "star.already_starred": "Already Starred",
         "star.thanks_toast": "Opened GitHub · Click Star at the top right to support Modiv",
         "star.hero_title": "Support Free Open-Source Modiv",
         "star.hero_sub": "No accounts, no ads, 0-byte uninstall — drop a GitHub Star if Modiv saves you time or RAM.",
-        "star.starred_badge": "Thanks for Starring"
+        "star.starred_badge": "Thanks for Starring",
+
+        // Support & Announcements Split
+        "sidebar.support": "Support",
+        "support.title": "Support & Feedback",
+        "support.new_module_sub": "Propose a new Mac tool for the store",
+        "support.bug_sub": "Auto-fills macOS & version details",
+        "support.feature_sub": "Suggest module improvements or shortcuts",
+        "support.email_sub": "Security disclosures & direct contact",
+        "announcements.empty": "No announcements yet",
+
+        // Bulletin Board & Changelog Reader
+        "board.search_placeholder": "Search title, version, or notes...",
+        "board.prev_page": "Prev",
+        "board.next_page": "Next",
+        "board.page_summary": "%1$d-%2$d of %3$d",
+        "board.prev_post": "Previous",
+        "board.next_post": "Next",
+        "board.pinned": "Pinned",
+        "board.select_prompt": "Select a post to read",
+        "board.no_results": "No matching announcements",
+        "board.copy_body": "Copy Text",
+        "board.changelog": "Changelog"
     ]
 
     public static func table(for lang: ResolvedLanguage) -> [String: String] {

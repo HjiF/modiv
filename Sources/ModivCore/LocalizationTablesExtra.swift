@@ -89,12 +89,25 @@ public enum L10nExtraTables {
         "popover.open_hub": "ハブを開く", "popover.pure_paste_on": "書式なし貼付 オン", "popover.pure_paste_off": "書式なし貼付 オフ",
         "palette.placeholder": "ツール・操作・クリップボードを検索...", "palette.empty": "一致する項目がありません",
         "star.nudge_title": "導入済み %1$d モジュールで年間約 $%2$d 分の有料アプリを無料代替中",
-        "star.nudge_sub": "Modiv は完全無料・広告なしの MIT オープンソースです。GitHub Star の応援が開発の力になります。",
+        "star.nudge_sub": "Modiv は完全無料・広告なしの GPL-3.0 オープンソースです。GitHub Star の応援が開発の力になります。",
         "star.cta_button": "GitHub で Star する", "star.already_starred": "Star 済み",
         "star.thanks_toast": "GitHub を開きました · 右上の Star ボタンで応援してください",
         "star.hero_title": "無料オープンソース Modiv を応援",
         "star.hero_sub": "アカウント不要・広告なし・0バイト削除 — 役に立ったら GitHub Star をぜひお願いします。",
-        "star.starred_badge": "Star ありがとうございます"
+        "star.starred_badge": "Star ありがとうございます",
+        "sidebar.support": "サポート", "support.title": "サポート · フィードバック",
+        "support.new_module_sub": "公式ストアに追加したい Mac ツールを提案",
+        "support.bug_sub": "環境情報を自動入力してすぐ報告",
+        "support.feature_sub": "既存モジュールの改善・ショートカット要望",
+        "support.email_sub": "セキュリティ報告・直接のお問い合わせ",
+        "announcements.empty": "現在お知らせはありません",
+        "board.search_placeholder": "タイトル・バージョン・内容を検索...",
+        "board.prev_page": "前へ", "board.next_page": "次へ",
+        "board.page_summary": "%1$d-%2$d / 全 %3$d 件",
+        "board.prev_post": "前の記事", "board.next_post": "次の記事",
+        "board.pinned": "固定", "board.select_prompt": "一覧から記事を選択してください",
+        "board.no_results": "条件に一致する記事がありません",
+        "board.copy_body": "本文をコピー", "board.changelog": "変更履歴"
     ]
 
     public static let zhHansTable: [String: String] = [
@@ -184,12 +197,25 @@ public enum L10nExtraTables {
         "popover.open_hub": "打开主界面", "popover.pure_paste_on": "纯文本粘贴 已开启", "popover.pure_paste_off": "纯文本粘贴 已关闭",
         "palette.placeholder": "搜索工具、快捷操作、剪贴板...", "palette.empty": "无匹配结果",
         "star.nudge_title": "已安装的 %1$d 款模块正免费替代约 $%2$d/年 的付费应用",
-        "star.nudge_sub": "Modiv 是 100% 免费无广告的 MIT 开源项目。点一颗 GitHub Star 就是对开发最大的鼓励。",
+        "star.nudge_sub": "Modiv 是 100% 免费无广告的 GPL-3.0 开源项目。点一颗 GitHub Star 就是对开发最大的鼓励。",
         "star.cta_button": "去 GitHub 点 Star", "star.already_starred": "已点 Star",
         "star.thanks_toast": "已打开 GitHub · 点击右上角 Star 即可支持 Modiv",
         "star.hero_title": "支持免费开源项目 Modiv",
         "star.hero_sub": "无账号、无广告、0 字节零残留 — 如果帮你省下费用或内存，欢迎点亮一颗 Star。",
-        "star.starred_badge": "感谢点亮 Star"
+        "star.starred_badge": "感谢点亮 Star",
+        "sidebar.support": "支持", "support.title": "支持与反馈",
+        "support.new_module_sub": "向官方商店提议你想用的 Mac 工具",
+        "support.bug_sub": "自动填入系统与版本信息快速反馈",
+        "support.feature_sub": "提议现有模块改进或快捷键",
+        "support.email_sub": "安全披露与开发者直接联系",
+        "announcements.empty": "暂无公告",
+        "board.search_placeholder": "搜索标题、版本或更新内容...",
+        "board.prev_page": "上一页", "board.next_page": "下一页",
+        "board.page_summary": "第 %1$d-%2$d 条 / 共 %3$d 条",
+        "board.prev_post": "上一篇", "board.next_post": "下一篇",
+        "board.pinned": "置顶", "board.select_prompt": "请从左侧列表选择一篇公告",
+        "board.no_results": "没有找到匹配的公告",
+        "board.copy_body": "复制正文", "board.changelog": "更新日志"
     ]
 
     public static let zhHantTable: [String: String] = [
@@ -279,12 +305,25 @@ public enum L10nExtraTables {
         "popover.open_hub": "開啟主視窗", "popover.pure_paste_on": "純文字貼上 開啟", "popover.pure_paste_off": "純文字貼上 關閉",
         "palette.placeholder": "搜尋工具、快捷控制、剪貼簿...", "palette.empty": "無符合結果",
         "star.nudge_title": "已安裝的 %1$d 款模組正免費替代約 $%2$d/年 的付費應用",
-        "star.nudge_sub": "Modiv 是 100% 免費無廣告的 MIT 開源專案。點一顆 GitHub Star 就是對開發最大的鼓勵。",
+        "star.nudge_sub": "Modiv 是 100% 免費無廣告的 GPL-3.0 開源專案。點一顆 GitHub Star 就是對開發最大的鼓勵。",
         "star.cta_button": "前往 GitHub 點 Star", "star.already_starred": "已點 Star",
         "star.thanks_toast": "已開啟 GitHub · 點擊右上角 Star 即可支持 Modiv",
         "star.hero_title": "支持免費開源專案 Modiv",
         "star.hero_sub": "免帳號、無廣告、0 位元組零殘留 — 如果幫您省下費用或記憶體，歡迎點亮一顆 Star。",
-        "star.starred_badge": "感謝點亮 Star"
+        "star.starred_badge": "感謝點亮 Star",
+        "sidebar.support": "支援", "support.title": "支援與回饋",
+        "support.new_module_sub": "向官方商店提議您想用的 Mac 工具",
+        "support.bug_sub": "自動帶入系統與版本資訊快速回報",
+        "support.feature_sub": "提議現有模組改進或快速鍵",
+        "support.email_sub": "安全回報與開發者直接聯絡",
+        "announcements.empty": "目前尚無公告",
+        "board.search_placeholder": "搜尋標題、版本或更新內容...",
+        "board.prev_page": "上一頁", "board.next_page": "下一頁",
+        "board.page_summary": "第 %1$d-%2$d 則 / 共 %3$d 則",
+        "board.prev_post": "上一篇", "board.next_post": "下一篇",
+        "board.pinned": "置頂", "board.select_prompt": "請從左側清單選擇一則公告",
+        "board.no_results": "找不到符合條件的公告",
+        "board.copy_body": "複製內文", "board.changelog": "更新日誌"
     ]
 
     public static let esTable: [String: String] = [
@@ -374,12 +413,25 @@ public enum L10nExtraTables {
         "popover.open_hub": "Abrir Hub", "popover.pure_paste_on": "Texto plano Sí", "popover.pure_paste_off": "Texto plano No",
         "palette.placeholder": "Buscar módulos, acciones, portapapeles...", "palette.empty": "Sin coincidencias",
         "star.nudge_title": "Ahorrando ~$%2$d/año en apps de pago con %1$d módulos gratis",
-        "star.nudge_sub": "Modiv es código abierto MIT 100% gratis y sin anuncios. Una estrella en GitHub ayuda mucho.",
+        "star.nudge_sub": "Modiv es código abierto GPL-3.0 100% gratis y sin anuncios. Una estrella en GitHub ayuda mucho.",
         "star.cta_button": "Dar Star en GitHub", "star.already_starred": "Ya di Star",
         "star.thanks_toast": "GitHub abierto · Pulsa Star arriba a la derecha para apoyar a Modiv",
         "star.hero_title": "Apoya a Modiv Open Source",
         "star.hero_sub": "Sin cuentas, sin anuncios, 0 bytes residuales — regálanos una Star en GitHub si te resulta útil.",
-        "star.starred_badge": "Gracias por tu Star"
+        "star.starred_badge": "Gracias por tu Star",
+        "sidebar.support": "Soporte", "support.title": "Soporte y comentarios",
+        "support.new_module_sub": "Propón una nueva utilidad Mac para la tienda",
+        "support.bug_sub": "Completa macOS y versión automáticamente",
+        "support.feature_sub": "Sugiere mejoras o atajos de módulos",
+        "support.email_sub": "Seguridad y contacto directo",
+        "announcements.empty": "Aún no hay anuncios",
+        "board.search_placeholder": "Buscar título, versión o cambios...",
+        "board.prev_page": "Ant.", "board.next_page": "Sig.",
+        "board.page_summary": "%1$d-%2$d de %3$d",
+        "board.prev_post": "Anterior", "board.next_post": "Siguiente",
+        "board.pinned": "Fijado", "board.select_prompt": "Selecciona una publicación",
+        "board.no_results": "Sin publicaciones coincidentes",
+        "board.copy_body": "Copiar texto", "board.changelog": "Cambios"
     ]
 
     public static let deTable: [String: String] = [
@@ -469,12 +521,25 @@ public enum L10nExtraTables {
         "popover.open_hub": "Hub öffnen", "popover.pure_paste_on": "Nur Text Ein", "popover.pure_paste_off": "Nur Text Aus",
         "palette.placeholder": "Tools, Aktionen, Zwischenablage suchen...", "palette.empty": "Keine Treffer",
         "star.nudge_title": "Spart ~$%2$d/Jahr an Kauf-Apps mit %1$d kostenlosen Modulen",
-        "star.nudge_sub": "Modiv ist 100% kostenlos & MIT Open Source ohne Werbung. Ein GitHub-Star hilft enorm weiter.",
+        "star.nudge_sub": "Modiv ist 100% kostenlos & GPL-3.0 Open Source ohne Werbung. Ein GitHub-Star hilft enorm weiter.",
         "star.cta_button": "Star auf GitHub", "star.already_starred": "Bereits gestart",
         "star.thanks_toast": "GitHub geöffnet · Klicke oben rechts auf Star, um Modiv zu unterstützen",
         "star.hero_title": "Kostenloses Open-Source Modiv unterstützen",
         "star.hero_sub": "Kein Konto, keine Werbung, 0-Byte-Deinstallation — ein GitHub-Star hilft mehr Mac-Nutzern.",
-        "star.starred_badge": "Danke für deinen Star"
+        "star.starred_badge": "Danke für deinen Star",
+        "sidebar.support": "Support", "support.title": "Support & Feedback",
+        "support.new_module_sub": "Neues Mac-Tool für den Store vorschlagen",
+        "support.bug_sub": "Füllt macOS- und Versionsdaten automatisch aus",
+        "support.feature_sub": "Verbesserungen oder Kurzbefehle vorschlagen",
+        "support.email_sub": "Sicherheitshinweise & direkter Kontakt",
+        "announcements.empty": "Noch keine Ankündigungen",
+        "board.search_placeholder": "Titel, Version oder Inhalt suchen...",
+        "board.prev_page": "Zurück", "board.next_page": "Weiter",
+        "board.page_summary": "%1$d-%2$d von %3$d",
+        "board.prev_post": "Vorheriger", "board.next_post": "Nächster",
+        "board.pinned": "Angeheftet", "board.select_prompt": "Eintrag zum Lesen auswählen",
+        "board.no_results": "Keine passenden Einträge",
+        "board.copy_body": "Text kopieren", "board.changelog": "Changelog"
     ]
 
     public static let frTable: [String: String] = [
@@ -564,11 +629,24 @@ public enum L10nExtraTables {
         "popover.open_hub": "Ouvrir le Hub", "popover.pure_paste_on": "Texte brut Oui", "popover.pure_paste_off": "Texte brut Non",
         "palette.placeholder": "Rechercher outils, actions, presse-papiers...", "palette.empty": "Aucun résultat",
         "star.nudge_title": "Environ $%2$d/an d'apps payantes remplacées par %1$d modules gratuits",
-        "star.nudge_sub": "Modiv est 100% gratuit, sans pub et open source MIT. Une étoile GitHub aide énormément le projet.",
+        "star.nudge_sub": "Modiv est 100% gratuit, sans pub et open source GPL-3.0. Une étoile GitHub aide énormément le projet.",
         "star.cta_button": "Mettre une Star sur GitHub", "star.already_starred": "Déjà fait",
         "star.thanks_toast": "GitHub ouvert · Cliquez sur Star en haut à droite pour soutenir Modiv",
         "star.hero_title": "Soutenir Modiv Open Source",
         "star.hero_sub": "Sans compte, sans pub, 0 octet résiduel — laissez une étoile GitHub si Modiv vous est utile.",
-        "star.starred_badge": "Merci pour votre Star"
+        "star.starred_badge": "Merci pour votre Star",
+        "sidebar.support": "Aide", "support.title": "Aide et retours",
+        "support.new_module_sub": "Proposer un nouvel outil Mac pour la boutique",
+        "support.bug_sub": "Pré-remplit macOS et la version automatiquement",
+        "support.feature_sub": "Suggérer des améliorations ou raccourcis",
+        "support.email_sub": "Sécurité et contact direct",
+        "announcements.empty": "Aucune annonce pour le moment",
+        "board.search_placeholder": "Rechercher titre, version ou notes...",
+        "board.prev_page": "Préc.", "board.next_page": "Suiv.",
+        "board.page_summary": "%1$d-%2$d sur %3$d",
+        "board.prev_post": "Précédent", "board.next_post": "Suivant",
+        "board.pinned": "Épinglé", "board.select_prompt": "Sélectionnez une annonce",
+        "board.no_results": "Aucune annonce correspondante",
+        "board.copy_body": "Copier le texte", "board.changelog": "Journal"
     ]
 }

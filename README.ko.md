@@ -13,7 +13,7 @@
 <br />
 
 [![GitHub Stars](https://img.shields.io/github/stars/ezBuilder/modiv?style=for-the-badge&color=F59E0B&label=GitHub%20Star)](https://github.com/ezBuilder/modiv/stargazers)
-[![License: MIT](https://img.shields.io/badge/License-MIT-0EA5E9?style=for-the-badge)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-2563EB?style=for-the-badge)](Package.swift)
 [![Flagships](https://img.shields.io/badge/공식_큐레이션_스토어-26종_스튜디오-0284C7?style=for-the-badge)](#26종-네이티브-플래그십-스튜디오)
@@ -49,7 +49,7 @@
 
 대부분의 Mac 사용자는 클립보드, 창 스냅, 외장 모니터 DDC 밝기, MX Master 마우스 설정, 배터리 보호, 디스크 정리, 오디오 믹서를 위해 **10~20개의 상주 앱과 백그라운드 데몬**을 설치합니다. 그 결과 메모리는 수 GB씩 낭비되고, 앱을 지워도 `~/Library` 곳곳에 잔여 `.plist`와 캐시가 남습니다.
 
-**Modiv**는 이 모든 기능을 누구나 소스를 검증할 수 있는 **100% 무료 MIT 오픈소스 단일 네이티브 앱**으로 통합했습니다.
+**Modiv**는 이 모든 기능을 누구나 소스를 검증할 수 있는 **100% 무료 GPL-3.0 오픈소스 단일 네이티브 앱**으로 통합했습니다.
 
 | 비교 항목 | 기존 개별 유틸리티 20~36종 설치 | **Modiv (모디브)** |
 |---|---:|---:|
@@ -57,7 +57,7 @@
 | **실측 메모리 (`phys_footprint`)** | 1.5 GB ~ 3.0 GB+ | **약 47 MB** |
 | **모듈 삭제 시 잔여 파일** | `~/Library/Preferences`, `Caches` 산재 | **0 Bytes** (단일 불투명 볼트 격리) |
 | **네트워크 · 프라이버시** | 클라우드 계정 · 텔레메트리 강제 | **100% 로컬 · 투명한 오픈소스** |
-| **연간 소프트웨어 비용** | **$1,228 / 년** | **$0 영구 무료 (MIT 라이선스)** |
+| **연간 소프트웨어 비용** | **$1,228 / 년** | **$0 영구 무료 (GPL-3.0 라이선스)** |
 | **스토어 품질 관리** | 파편화된 설치 · 들쭉날쭉한 UI | **공식 검수 큐레이션 스토어 + 원클릭 추천 팩** |
 
 ---
@@ -215,5 +215,5 @@ macOS 시스템 언어를 자동 감지하며, 타이틀바 또는 설정에서 
 ---
 
 <div align="center">
-  <sub>MIT License &middot; Swift · SwiftUI · AppKit · CoreGraphics · IOKit · CoreAudio · Rust로 제작된 무료 오픈소스 macOS 플랫폼</sub>
+  <sub>GPL-3.0 License &middot; Swift · SwiftUI · AppKit · CoreGraphics · IOKit · CoreAudio · Rust로 제작된 무료 오픈소스 macOS 플랫폼</sub>
 </div>

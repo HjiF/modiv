@@ -100,4 +100,36 @@ final class CommunityHubTests: XCTestCase {
         ])
         XCTAssertEqual(starter, 82)
     }
+
+    func testAnnouncementsCatalogHasMultiPageChangelogAndPaginatorWorks() throws {
+        let catalogURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("catalog/announcements.json")
+        let data = try Data(contentsOf: catalogURL)
+        let feed = try JSONDecoder().decode(ModivAnnouncementFeed.self, from: data)
+        XCTAssertGreaterThanOrEqual(feed.items.count, 20)
+        XCTAssertEqual(feed.items[0].version, "v1.0.0")
+        XCTAssertTrue(feed.items[0].bodyKo.contains("## "))
+        XCTAssertGreaterThan(feed.items[0].bodyKo.count, 600)
+
+        let total = AnnouncementBoardPaginator.totalPages(itemCount: feed.items.count, pageSize: 8)
+        XCTAssertGreaterThanOrEqual(total, 3)
+
+        let p1 = AnnouncementBoardPaginator.slice(feed.items, page: 1, pageSize: 8)
+        let p2 = AnnouncementBoardPaginator.slice(feed.items, page: 2, pageSize: 8)
+        let pLast = AnnouncementBoardPaginator.slice(feed.items, page: 99, pageSize: 8)
+        XCTAssertEqual(p1.count, 8)
+        XCTAssertEqual(p2.count, 8)
+        XCTAssertFalse(pLast.isEmpty)
+        XCTAssertNotEqual(p1[0].id, p2[0].id)
+
+        let r2 = AnnouncementBoardPaginator.itemRange(itemCount: 24, page: 2, pageSize: 8)
+        XCTAssertEqual(r2.start, 9)
+        XCTAssertEqual(r2.end, 16)
+
+        let slots = AnnouncementBoardPaginator.visiblePageSlots(current: 10, total: 20)
+        XCTAssertEqual(slots.first ?? nil, 1)
+        XCTAssertEqual(slots.last ?? nil, 20)
+        XCTAssertTrue(slots.contains(nil))
+        XCTAssertTrue(slots.contains(10))
+    }
 }

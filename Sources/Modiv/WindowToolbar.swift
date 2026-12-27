@@ -173,10 +173,10 @@ private struct HubTitlebarActionsView: View {
 
     var body: some View {
         let compact = appState.toolbarTier == .compact
-        let hasBadge = appState.unreadAnnouncementCount > 0 || appState.hasAvailableAppUpdate
+        let hasBadge = appState.unreadAnnouncementCount > 0
         HStack(spacing: 6) {
             Button {
-                appState.showCommunityCenter = true
+                appState.showAnnouncementsSheet = true
             } label: {
                 ZStack(alignment: .topTrailing) {
                     Glyph(hasBadge ? "bell.badge.fill" : "bell", 12.5)
@@ -186,7 +186,7 @@ private struct HubTitlebarActionsView: View {
                 }
             }
             .buttonStyle(.plain)
-            .help(appState.t("community.center_title"))
+            .help(appState.t("community.announcements"))
 
             Menu {
                 Button {

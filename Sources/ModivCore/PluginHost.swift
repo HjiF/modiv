@@ -203,7 +203,8 @@ public final class PluginHost: ObservableObject {
         vaultRootURL: URL? = nil,
         keychain: KeychainStoring = InMemoryKeychainVault(),
         bundledSearchPaths: [URL]? = nil,
-        autoRestore: Bool = false
+        autoRestore: Bool = false,
+        marketplaceSession: URLSession = .shared
     ) throws {
         self.vault = try VaultStorage(rootURL: vaultRootURL)
         self.keychain = keychain
@@ -212,7 +213,7 @@ public final class PluginHost: ObservableObject {
         self.scriptSandbox = ScriptSandbox()
         self.multiplexer = Multiplexer()
         let savedRemote = (try? self.vault.getKV(pluginID: "modiv.host", key: "remote_registry_url")).flatMap(URL.init(string:))
-        self.marketplace = try MarketplaceClient(vaultRootURL: self.vault.rootURL, remoteRegistryURL: savedRemote)
+        self.marketplace = try MarketplaceClient(vaultRootURL: self.vault.rootURL, remoteRegistryURL: savedRemote, session: marketplaceSession)
         self.aiGenerator = AIPluginGenerator()
         self.bundledSearchPaths = bundledSearchPaths ?? PluginHost.defaultBundledSearchPaths()
         self.vaultAudit = VaultAuditSnapshot(
@@ -316,17 +317,25 @@ public final class PluginHost: ObservableObject {
             if manifest.runtimeKind == .wasm {
                 let wasmURL = dir.appendingPathComponent("plugin.wasm")
                 if fm.fileExists(atPath: wasmURL.path) {
+                    let priorStateRaw = try? vault.getKV(pluginID: manifest.id, key: "state")
                     _ = try? installWasmManifest(manifest, wasmURL: wasmURL, recordDownload: false)
+                    if priorStateRaw == PluginState.restricted.rawValue {
+                        toggleRestrictedMode(pluginID: manifest.id)
+                    }
                     restoredAny = true
                 }
                 continue
             }
 
             // 4. 커스텀 AI / 커뮤니티 스크립트 플러그인 복원
+            let priorScriptStateRaw = try? vault.getKV(pluginID: manifest.id, key: "state")
             if autoUpdateEnabled,
                let latestPkg = try? marketplace.fetchPackage(pluginID: manifest.id),
                latestPkg.scriptSource != nil {
                 _ = try? installPackage(latestPkg, recordDownload: false)
+                if priorScriptStateRaw == PluginState.restricted.rawValue {
+                    toggleRestrictedMode(pluginID: manifest.id)
+                }
                 restoredAny = true
                 continue
             }
@@ -338,6 +347,9 @@ public final class PluginHost: ObservableObject {
                     sha256Hex: MarketplaceClient.sha256Hex(of: Data(src.utf8))
                 )
                 _ = try? installPackage(pkg, recordDownload: false)
+                if priorScriptStateRaw == PluginState.restricted.rawValue {
+                    toggleRestrictedMode(pluginID: manifest.id)
+                }
                 restoredAny = true
             }
         }
@@ -512,6 +524,9 @@ public final class PluginHost: ObservableObject {
         let manifestData = try encoder.encode(nativeManifest)
         let sha = MarketplaceClient.sha256Hex(of: manifestData)
 
+        let preserveRestricted = (installedPlugins[pluginID]?.state == .restricted)
+            || ((try? vault.getKV(pluginID: pluginID, key: "state")) == PluginState.restricted.rawValue && installedPlugins[pluginID] != nil)
+
         // 이전 버전 모듈 폴더가 있으면 새 버전 폴더로 교체(볼트 data/cache와 KV는 보존)
         if let oldDirs = try? vault.allModuleDirectories(for: pluginID) {
             for oldDir in oldDirs where oldDir.lastPathComponent != "\(pluginID)@\(String(sha.prefix(16)))" {
@@ -524,16 +539,17 @@ public final class PluginHost: ObservableObject {
         try manifestData.write(to: modDir.appendingPathComponent("modiv.manifest.json"), options: .atomic)
         _ = try vault.ensurePluginVault(pluginID: pluginID)
 
+        let targetState: PluginState = preserveRestricted ? .restricted : .active
         try vault.setKV(pluginID: pluginID, key: "installed_version", value: nativeManifest.version)
         try vault.setKV(pluginID: pluginID, key: "installed_sha256", value: sha)
-        try vault.setKV(pluginID: pluginID, key: "state", value: PluginState.active.rawValue)
+        try vault.setKV(pluginID: pluginID, key: "state", value: targetState.rawValue)
 
-        onFlagshipLifecycle?(pluginID, .activate)
+        onFlagshipLifecycle?(pluginID, preserveRestricted ? .suspend : .activate)
         let memBytes = onFlagshipMemoryBytes?(pluginID) ?? 0
 
         let record = InstalledPluginRecord(
             manifest: nativeManifest,
-            state: .active,
+            state: targetState,
             installedSHA256: sha,
             lastMemoryBytes: memBytes,
             lastFuelConsumed: 0,
@@ -607,7 +623,15 @@ public final class PluginHost: ObservableObject {
     private func installWasmManifest(_ manifest: ModivManifest, wasmURL: URL, recordDownload: Bool) throws -> InstalledPluginRecord {
         let pluginID = manifest.id
         let wasmData = try Data(contentsOf: wasmURL)
+        let preserveRestricted = (installedPlugins[pluginID]?.state == .restricted)
         let sha = try bridge.loadPlugin(manifest: manifest, wasmBytes: wasmData, expectedSHA256: nil)
+
+        // 이전 버전 모듈 폴더를 깨끗이 교체 (볼트 data/cache와 KV는 100% 보존)
+        if let oldDirs = try? vault.allModuleDirectories(for: pluginID) {
+            for oldDir in oldDirs where oldDir.lastPathComponent != "\(pluginID)@\(String(sha.prefix(16)))" {
+                try? FileManager.default.removeItem(at: oldDir)
+            }
+        }
 
         let modDir = try vault.moduleDirectory(pluginID: pluginID, sha256: sha)
         try FileManager.default.createDirectory(at: modDir, withIntermediateDirectories: true)
@@ -615,9 +639,10 @@ public final class PluginHost: ObservableObject {
         let manifestData = try JSONEncoder().encode(manifest)
         try manifestData.write(to: modDir.appendingPathComponent("modiv.manifest.json"), options: .atomic)
         _ = try vault.ensurePluginVault(pluginID: pluginID)
+        let targetState: PluginState = preserveRestricted ? .restricted : .active
         try vault.setKV(pluginID: pluginID, key: "installed_version", value: manifest.version)
         try vault.setKV(pluginID: pluginID, key: "installed_sha256", value: sha)
-        try vault.setKV(pluginID: pluginID, key: "state", value: PluginState.active.rawValue)
+        try vault.setKV(pluginID: pluginID, key: "state", value: targetState.rawValue)
 
         if let savedData = try? vault.readVaultData(pluginID: pluginID, bucket: "data", relativePath: "state.json"),
            let savedStr = String(data: savedData, encoding: .utf8), !savedStr.isEmpty {
@@ -629,7 +654,7 @@ public final class PluginHost: ObservableObject {
 
         let record = InstalledPluginRecord(
             manifest: manifest,
-            state: .active,
+            state: targetState,
             installedSHA256: sha,
             lastMemoryBytes: renderResult.memoryBytes,
             lastFuelConsumed: renderResult.fuelConsumed,
@@ -667,17 +692,29 @@ public final class PluginHost: ObservableObject {
             throw ScriptSandboxError.invalidReturnFormat("스크립트 소스가 비어 있습니다: \(pluginID)")
         }
         // 모든 커스텀·AI·외부 스크립트 설치 전 7단계 필수 보안 게이트 강제 통과
+        let preserveRestricted = (installedPlugins[pluginID]?.state == .restricted)
         let gateReport = try ModuleSecurityGate.enforce(package, sandbox: scriptSandbox)
         let sha = gateReport.sha256Hex
+
+        // 이전 버전 모듈 폴더가 있으면 새 버전 폴더로 교체(볼트 data/cache와 KV는 100% 보존)
+        if let oldDirs = try? vault.allModuleDirectories(for: pluginID) {
+            for oldDir in oldDirs where oldDir.lastPathComponent != "\(pluginID)@\(String(sha.prefix(16)))" {
+                try? FileManager.default.removeItem(at: oldDir)
+            }
+        }
 
         let modDir = try vault.moduleDirectory(pluginID: pluginID, sha256: sha)
         try FileManager.default.createDirectory(at: modDir, withIntermediateDirectories: true)
         try Data(source.utf8).write(to: modDir.appendingPathComponent("plugin.js"), options: .atomic)
         try JSONEncoder().encode(package.manifest).write(to: modDir.appendingPathComponent("modiv.manifest.json"), options: .atomic)
         _ = try vault.ensurePluginVault(pluginID: pluginID)
+        let targetState: PluginState = preserveRestricted ? .restricted : .active
         try vault.setKV(pluginID: pluginID, key: "installed_version", value: package.manifest.version)
         try vault.setKV(pluginID: pluginID, key: "installed_sha256", value: sha)
-        try vault.setKV(pluginID: pluginID, key: "state", value: PluginState.active.rawValue)
+        try vault.setKV(pluginID: pluginID, key: "state", value: targetState.rawValue)
+
+        // 신규 스크립트 렌더 전에 이전 버전 JSContext 캐시를 반드시 먼저 비워 새 코드가 즉시 실행되도록 보장한다.
+        scriptSandbox.evictCache(pluginID: pluginID)
 
         let restoredState: String
         if let saved = try? vault.readVaultData(pluginID: pluginID, bucket: "data", relativePath: "state.json"),
@@ -695,7 +732,7 @@ public final class PluginHost: ObservableObject {
 
         let record = InstalledPluginRecord(
             manifest: package.manifest,
-            state: .active,
+            state: targetState,
             installedSHA256: sha,
             lastMemoryBytes: rendered.memoryBytes,
             lastFuelConsumed: 0,
@@ -704,7 +741,6 @@ public final class PluginHost: ObservableObject {
         )
         installedPlugins[pluginID] = record
         availableUpdates.removeValue(forKey: pluginID)
-        scriptSandbox.evictCache(pluginID: pluginID)
         if recordDownload {
             marketplace.recordInstallDownload(pluginID: pluginID)
             refreshMarketplace()
@@ -1047,12 +1083,41 @@ public final class PluginHost: ObservableObject {
         return record
     }
 
+    /// 로컬/공식 플래그십 및 원격 레지스트리 업데이트를 모두 지원하는 비동기 모듈 업데이트 (상태·KV·일시정지 100% 보존).
+    @discardableResult
+    public func updatePluginAsync(pluginID: String) async throws -> InstalledPluginRecord {
+        flushPendingStateWrites(for: pluginID)
+        let updateInfo = availableUpdates[pluginID]
+        let record: InstalledPluginRecord
+        if updateInfo?.isRemote == true && marketplace.remoteRegistryURL != nil {
+            let remotePkg = try await marketplace.fetchRemotePackage(pluginID: pluginID)
+            record = try installPackage(remotePkg, recordDownload: false)
+            refreshMarketplace()
+        } else {
+            record = try installFromMarketplace(pluginID: pluginID)
+        }
+        availableUpdates.removeValue(forKey: pluginID)
+        return record
+    }
+
     @discardableResult
     public func updateAllPlugins() -> Int {
         let targets = Array(availableUpdates.keys)
         var count = 0
         for id in targets {
             if (try? updatePlugin(pluginID: id)) != nil {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    @discardableResult
+    public func updateAllPluginsAsync() async -> Int {
+        let targets = Array(availableUpdates.keys)
+        var count = 0
+        for id in targets {
+            if (try? await updatePluginAsync(pluginID: id)) != nil {
                 count += 1
             }
         }
