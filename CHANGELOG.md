@@ -22,7 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Zero-Residue 0-Byte Vault**: Single opaque SQLite WAL Vault with verified 0-Byte 6-stage module uninstall and full self-uninstaller.
 - **Atomic App & Module Auto-Updater**: GitHub Releases detection over HTTPS, mandatory `.sha256` verification, strict `codesign` + Developer ID Team ID validation, downgrade blocking, atomic `.app` replacement, and automatic stale Core Daemon cycling.
 - **Curated Store, Paginated Announcements Board & 8-Language Localization**: 4 one-click starter packs, 2-pane paginated changelog board (24 entries), 50/50 `[Settings] | [Support]` sidebar footer, and instant live switching across Korean, English, Japanese, Simplified Chinese, Traditional Chinese, Spanish, German, and French.
-- **Open-Source Community Standards & CI**: Added `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/PERMISSIONS.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/workflows/ci.yml`, and adaptive dark/light showcase graphics.
+- **Open-Source Community Standards**: Added `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/PERMISSIONS.md`, `.github/PULL_REQUEST_TEMPLATE.md`, and adaptive dark/light showcase graphics.
 
 ### Fixed
 - **Display DDC Pro Monitor-Switch Stability**: Locked header sync badge height (`24 pt`), metadata bar height (`26 pt`), and Main Display toggle chip height (`28 pt`) with generation-guarded async DDC probing to eliminate vertical layout jumps when switching displays.
