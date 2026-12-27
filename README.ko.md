@@ -45,6 +45,16 @@
 
 ---
 
+## 30초 초간단 설치 방법 (개발 지식 불필요)
+
+1. **다운로드**: **[최신 릴리스 페이지](https://github.com/ezBuilder/modiv/releases/latest)**로 이동해 아래 **Assets** 목록에서 **`Modiv-1.0.1-arm64.dmg`**를 클릭해 받으세요 *(주의: `Source code (zip)`이나 `.sha256` 파일이 아닙니다)*.
+2. **설치**: 내려받은 `.dmg` 파일을 더블클릭한 뒤 **Modiv** 아이콘을 **응용 프로그램(`Applications`)** 폴더로 드래그하세요.
+3. **실행**: 응용 프로그램에서 **Modiv**를 실행하고 첫 화면 튜토리얼에서 필요한 권한만 켜면 끝입니다. 이후 새 버전은 앱 안의 **설정 -> 업데이트**에서 자동 업데이트됩니다.
+
+> **macOS 첫 실행 안내**: Apple Developer ID로 서명된 앱입니다. 만약 첫 실행 시 보안 경고가 뜨면 **시스템 설정 -> 개인정보 보호 및 보안 -> 그래도 열기**를 한 번만 눌러 주세요.
+
+---
+
 ## 왜 Modiv인가?
 
 대부분의 Mac 사용자는 클립보드, 창 스냅, 외장 모니터 DDC 밝기, MX Master 마우스 제어, 배터리 보호, 디스크 정리, 앱별 오디오 믹서를 위해 **10~20개의 상주 앱과 백그라운드 데몬**을 따로 설치합니다. 그 결과 **연간 $1,227 이상**의 비용과 수 GB의 메모리가 낭비되고, 삭제 후에도 `~/Library` 곳곳에 `.plist` 잔여물이 남습니다.
@@ -198,7 +208,7 @@ flowchart LR
 [GitHub Releases](https://github.com/ezBuilder/modiv/releases/latest)에서 `Modiv-<version>-arm64.dmg`와 `.sha256` 파일을 내려받아 무결성을 확인한 뒤 `Modiv.app`을 `/Applications`에 넣습니다.
 
 ```bash
-shasum -a 256 -c Modiv-1.0.0-arm64.dmg.sha256
+shasum -a 256 -c Modiv-1.0.1-arm64.dmg.sha256
 ```
 
 ### 2. 소스에서 직접 빌드 및 검증

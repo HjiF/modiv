@@ -45,6 +45,16 @@
 
 ---
 
+## Quick Install (30 Seconds — No Coding Needed)
+
+1. **Download**: Open the **[Latest Releases Page](https://github.com/ezBuilder/modiv/releases/latest)** and click **`Modiv-1.0.1-arm64.dmg`** under **Assets** *(do not download `Source code (zip)` or `.sha256`)*.
+2. **Install**: Double-click the downloaded `.dmg` file and drag **Modiv** into your **Applications** folder.
+3. **Launch**: Open **Modiv** from Applications and follow the built-in 1-click permission setup. Future updates install automatically inside **Settings -> Updates**.
+
+> **macOS First-Launch Note**: Modiv is signed with an Apple Developer ID. If macOS displays a first-launch prompt, open **System Settings -> Privacy & Security** and click **Open Anyway** once.
+
+---
+
 ## Why Modiv?
 
 Most macOS power users install **10 to 20 separate resident utilities and background daemons** for clipboard history, drag-to-edge window snapping, external monitor DDC, MX Master mouse control, battery limiting, disk cleanup, and per-app audio mixing. That costs **over $1,227/yr**, wastes gigabytes of memory, and scatters leftover `.plist` debris across `~/Library`.
@@ -198,7 +208,7 @@ flowchart LR
 Download `Modiv-<version>-arm64.dmg` and its `.sha256` checksum from [GitHub Releases](https://github.com/ezBuilder/modiv/releases/latest), verify integrity, and drag **Modiv.app** into `/Applications`:
 
 ```bash
-shasum -a 256 -c Modiv-1.0.0-arm64.dmg.sha256
+shasum -a 256 -c Modiv-1.0.1-arm64.dmg.sha256
 ```
 
 ### 2. Build from Source

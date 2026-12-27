@@ -1,13 +1,27 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T17:35:00+09:00",
+  "updatedAt": "2026-12-27T20:51:00+09:00",
   "items": [
+    {
+      "id": "modiv-v1-0-1-release",
+      "publishedAt": "2026-12-27",
+      "version": "v1.0.1",
+      "severity": "release",
+      "pinned": true,
+      "titleKo": "Modiv v1.0.1 출시 — MX 마우스 HID++ 종료 복원 · 디스플레이 자동 복원 · 지원 템플릿",
+      "titleEn": "Modiv v1.0.1 — MX HID++ Release Undivert, Display Auto-Restore & Guided Support",
+      "bodyKo": "커뮤니티 피드백과 실전 사용성 개선을 반영한 Modiv v1.0.1 업데이트가 배포되었습니다.\n\n## 주요 개선 사항\n- MX 마우스 프로 HID++ 2.0 종료 시 자동 복원: 모듈 종료·삭제 직전 HID 채널을 닫기 전에 divert된 버튼 4종(엄지 제스처·모드 전환·좌/우 틸트)과 엄지 휠·HiRes 휠을 하드웨어 기본 상태로 자동 복원해 마우스 전원을 껐다 켜지 않아도 즉시 정상 동작합니다.\n- 디스플레이 DDC 전원·절전 복귀 시 밝기·화질 자동 복원: 보조 모니터 전원 재투입·절전 복귀 시 실측 VCP 0x10을 확인해 저장된 밝기와 명암·색온도·RGB를 자동 복구하며, 12초 하드웨어 리셋 감시로 연결 유지 상태 초기화까지 잡아냅니다.\n- 윈도우 스튜디오 가장자리 드래그 머무름 딜레이(기본 240ms) 및 상단 5pt 보호·개별 토글·Esc 취소 지원.\n- [지원] 시트 유형별 가이드 템플릿 작성기: 신규 모듈 신청·기능 요청·버그 신고 시 기준 앱 이름·링크와 구조화 템플릿을 앱 안에서 바로 채워 GitHub에 원클릭 접수할 수 있습니다.\n\n## 품질 · 보안\n- 보안 감사 취약점 6건 수정 및 전체 단위·E2E 테스트 통과\n- Developer ID 서명 DMG 및 SHA-256 자동 업데이트 검증 지원",
+      "bodyEn": "Modiv v1.0.1 brings community-requested hardware cleanup, display brightness auto-restore, drag-snap dwell delay, and guided in-app support templates.\n\n## Highlights\n- MX Mouse Pro HID++ 2.0 Release Undivert: Automatically sends explicit undivert packets for all 4 managed buttons, thumb wheel, and HiRes wheel right before closing the HID channel on module teardown/uninstall (no mouse power-switch toggle required).\n- Display DDC Pro Power/Wake Auto-Restore: Verifies physical VCP 0x10 readback on wake, display reconfiguration, and via an optional 12s watchdog to restore saved brightness and optional contrast/color preset/RGB settings.\n- Window Studio Drag-to-Edge Dwell Delay: Configurable 240ms hold delay, tight 5pt top-edge guard, optional top-edge maximize toggle, and mid-drag Esc cancel.\n- Guided Support Template Composer: Built-in templates with reference macOS app + URL fields for New Module Requests, Feature Requests, and Bug Reports.\n\n## Security & Verification\n- Includes 6 security audit hardening fixes and full Swift + Rust test verification\n- Developer ID signed DMG with SHA-256 atomic self-updater verification",
+      "actionLabelKo": "v1.0.1 릴리스 페이지 열기",
+      "actionLabelEn": "Open v1.0.1 Release",
+      "actionURL": "https://github.com/ezBuilder/modiv/releases/tag/v1.0.1"
+    },
     {
       "id": "modiv-v1-0-0-release",
       "publishedAt": "2026-12-27",
       "version": "v1.0.0",
       "severity": "release",
-      "pinned": true,
+      "pinned": false,
       "titleKo": "Modiv v1.0.0 정식 출시 및 전체 체인지로그",
       "titleEn": "Modiv v1.0.0 Official Release & Full Changelog",
       "bodyKo": "Modiv v1.0.0이 GPL-3.0 무료 오픈소스로 정식 출시되었습니다. 연간 $1,227 상당의 유료·오픈소스 Mac 유틸리티 36종을 단일 네이티브 Swift + Rust 앱(상주 약 47~79 MB, 삭제 잔여 0 Bytes)으로 통합했습니다.\n\n## 주요 신기능\n- 26종 공식 네이티브 플래그십 스튜디오 완성 및 큐레이션 스토어 개편 (4종 원클릭 스타터 팩 포함)\n- 디스플레이 DDC Pro: Apple Silicon IOAVService 1:1 버스 매칭, 실제 모니터 밝기·명암·음량 실측 동기화, RGB 게인, ColorSync ICC 프로필, HDR 토글, 회전·미러링, 메인 디스플레이 지정, 공장 초기화(VCP 0x04) 및 Raw VCP 콘솔 추가\n- MX 마우스 프로: Logi Options+ 없이 MX Master 3/3S HID++ 2.0 하드웨어 DPI, MagSpeed SmartShift, 10x 저속 스크롤 부스트, 5방향 엄지 제스처 실시간 동기화\n- 상주 코어 엔진 분리(SMAppService): 메인 UI 창을 닫아도 창 스냅·MX 마우스·잠자기 방지·클립보드가 무중단 동작\n- 8개국어 네이티브 지원: 한국어, English, 日本語, 简体中文, 繁體中文, Español, Deutsch, Français 및 macOS 시스템 언어 자동 감지\n\n## UX · 인터페이스 개선\n- 홈 Bento 자율 배치 대시보드 1px 정수 픽셀 스냅 정렬 및 리사이즈/편집 완료 안정화\n- 공지사항 게시판(페이징·카테고리 필터·장문 체인지로그 리더), 사이드바 하단 지원·피드백 시트, 설정 내 앱 자동 업데이트 3단 분리\n- 첫 실행 9종 macOS 시스템 권한 단계별 튜토리얼 및 모듈별 미승인 권한 자동 안내 배너 추가\n- 모든 툴바·모듈 아이콘에 네이티브 툴팁 적용 및 라이트/다크 고대비 토큰 통일\n\n## 성능 및 보안 최적화\n- 단일 불투명 Vault(SQLite WAL + FTS5) 격리 및 6단계 원자적 0-Byte 삭제 검증\n- GitHub Releases 기반 앱 자동 업데이트 및 SHA-256 무결성 검증 파이프라인 내장\n- Developer ID 서명 + Hardened Runtime 적용, 개인 경로 및 불필요한 백그라운드 폴링 0건\n\n## 버그 수정\n- BetterDisplay와 외장 모니터 밝기 수치가 어긋나거나 두 모니터 DDC 버스가 뒤바뀌던 문제 해결\n- 홈 대시보드에서 클립보드·저장 공간 카드 높이가 미세하게 어긋나던 1px 레이아웃 오차 수정\n- 시스템 다크모드 빠른 연타 시 테마 싱크가 어긋나던 레이스 컨디션 해결\n- 앱 재시작 시 잠자기 방지 무제한 설정이 초기화되던 영속 복원 누락 수정",

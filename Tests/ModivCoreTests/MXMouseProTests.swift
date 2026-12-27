@@ -313,4 +313,43 @@ final class MXMouseProTests: XCTestCase {
         XCTAssertEqual(purge.totalRemainingBytes, 0)
         XCTAssertEqual(purge.remainingKVRows, 0)
     }
+
+    func testHIDPP20HardwareReleaseUndivertAndOptionalFactoryResetPackets() {
+        let indexes: [HIDPPFeatureID: UInt8] = [
+            .reprogControlsV4: 0x0A,
+            .thumbWheel: 0x0B,
+            .hiResWheel: 0x0C,
+            .smartShiftEnhanced: 0x0D,
+            .adjustableDPI: 0x0E
+        ]
+
+        // 1. 일반 종료 시: 4종 CID undivert + 엄지 휠 undivert + HiRes 휠 표준화 = 총 6패킷 (DPI 미변경)
+        let releaseOnly = HIDPP20Codec.buildHardwareReleasePackets(
+            deviceIndex: 0x01,
+            featureIndexes: indexes,
+            resetDPI: false
+        )
+        XCTAssertEqual(releaseOnly.count, 6)
+        // 첫 4개 패킷은 모두 featureIndex 0x0A (ReprogControlsV4), flags(byte 6)에 divert bit(0x01) = 0, dvalid bit(0x02) = 1
+        for pkt in releaseOnly.prefix(4) {
+            XCTAssertEqual(pkt[2], 0x0A)
+            XCTAssertEqual(pkt[6] & 0x01, 0x00)
+            XCTAssertEqual(pkt[6] & 0x02, 0x02)
+        }
+        // 5번째 패킷은 ThumbWheel (0x0B) divert=false, invert=false
+        XCTAssertEqual(releaseOnly[4][2], 0x0B)
+        XCTAssertEqual(releaseOnly[4][4], 0x00)
+
+        // 2. 공장값 복구 포함 시: SmartShift 기본값(0x0D) + 1000 DPI(0x0E -> 0x03E8) 추가 = 총 8패킷
+        let fullReset = HIDPP20Codec.buildHardwareReleasePackets(
+            deviceIndex: 0x01,
+            featureIndexes: indexes,
+            resetDPI: true
+        )
+        XCTAssertEqual(fullReset.count, 8)
+        XCTAssertEqual(fullReset[6][2], 0x0D)
+        XCTAssertEqual(fullReset[7][2], 0x0E)
+        XCTAssertEqual(fullReset[7][5], 0x03)
+        XCTAssertEqual(fullReset[7][6], 0xE8)
+    }
 }
