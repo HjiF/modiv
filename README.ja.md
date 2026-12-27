@@ -13,7 +13,7 @@
 <br />
 
 [![GitHub Stars](https://img.shields.io/github/stars/ezBuilder/modiv?style=for-the-badge&color=F59E0B&label=GitHub%20Star)](https://github.com/ezBuilder/modiv/stargazers)
-[![License: MIT](https://img.shields.io/badge/License-MIT-0EA5E9?style=for-the-badge)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-2563EB?style=for-the-badge)](Package.swift)
 [![Flagships](https://img.shields.io/badge/公式ストア-26種スタジオ-0284C7?style=for-the-badge)](#主なフラッグシップ機能-26種)
@@ -48,7 +48,7 @@
 
 多くの Mac ユーザーはクリップボード履歴、ウィンドウ配置、外部モニター DDC、MX Master マウス調整、バッテリー充電制限、ディスク整理のために **10〜20個の常駐アプリ**を導入しています。結果として数 GB のメモリを消費し、削除しても `~/Library` に設定ファイルが残ります。
 
-**Modiv** はこれらを **MIT ライセンスの完全無料オープンソース・単一ネイティブアプリ**に統合しました。
+**Modiv** はこれらを **GPL-3.0 ライセンスの完全無料オープンソース・単一ネイティブアプリ**に統合しました。
 
 | 比較項目 | 個別アプリ 20〜36種導入 | **Modiv** |
 |---|---:|---:|
@@ -56,7 +56,7 @@
 | **実測メモリ (`phys_footprint`)** | 1.5 GB 〜 3.0 GB+ | **約 47 MB** |
 | **モジュール削除後の残留** | `~/Library/Preferences` 等に散乱 | **0 Bytes** (単一 Vault 完全隔離) |
 | **プライバシー** | アカウント必須・クラウド送信 | **100% ローカル・透明なオープンソース** |
-| **年間コスト** | **$1,228 / 年** | **$0 永久無料 (MIT)** |
+| **年間コスト** | **$1,228 / 年** | **$0 永久無料 (GPL-3.0)** |
 
 ---
 

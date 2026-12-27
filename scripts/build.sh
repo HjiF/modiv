@@ -58,6 +58,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/BundledPlugins" "$app/Co
 cp "$binary" "$app/Contents/MacOS/Modiv"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp -R Resources/BundledPlugins/. "$app/Contents/Resources/BundledPlugins/"
+if [[ -f catalog/announcements.json ]]; then
+  cp catalog/announcements.json "$app/Contents/Resources/announcements.json"
+fi
 if [[ -f Resources/app.ezbuilder.modiv.core.plist ]]; then
   cp Resources/app.ezbuilder.modiv.core.plist "$app/Contents/Library/LaunchAgents/app.ezbuilder.modiv.core.plist"
   plutil -lint "$app/Contents/Library/LaunchAgents/app.ezbuilder.modiv.core.plist"

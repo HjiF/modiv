@@ -78,7 +78,8 @@ public enum ToolbarTier: Equatable {
     @Published public var readAnnouncementIDs: Set<String> = []
     @Published public var dismissedBannerIDs: Set<String> = []
     @Published public var updateState: ModivUpdateCheckState = .idle
-    @Published public var showCommunityCenter: Bool = false
+    @Published public var showAnnouncementsSheet: Bool = false
+    @Published public var showSupportSheet: Bool = false
     @Published public var githubStarCount: Int?
     @Published public var hasStarredGitHub: Bool = false
     @Published public var starNudgeDismissed: Bool = false
@@ -234,9 +235,9 @@ public enum ToolbarTier: Equatable {
                 if userInitiated {
                     showToast(
                         lang == .ko ? "새 버전 Modiv v\(release.version) 사용 가능" : "Modiv v\(release.version) available",
-                        actionLabel: lang == .ko ? "업데이트 보기" : "View Update"
+                        actionLabel: lang == .ko ? "설정에서 업데이트" : "Open Settings"
                     ) { [weak self] in
-                        self?.showCommunityCenter = true
+                        self?.selectedTab = .settings
                     }
                 }
             } else {
@@ -259,6 +260,52 @@ public enum ToolbarTier: Equatable {
             guard let self else { return }
             do {
                 let res = try await ModivCommunityClient.shared.downloadReleaseAsset(release)
+                self.updateState = .downloading(progress: 0.75)
+
+                let currentBundleURL = Bundle.main.bundleURL
+                if currentBundleURL.pathExtension.lowercased() == "app" {
+                    let currentSig = try? ModivAppSelfUpdater.inspectSignedBundle(at: currentBundleURL)
+                    let expectedBundleID = currentSig?.bundleID ?? Bundle.main.bundleIdentifier ?? "app.ezbuilder.modiv"
+                    let expectedTeamID = currentSig?.teamID
+
+                    do {
+                        let receipt = try await Task.detached(priority: .userInitiated) {
+                            try ModivAppSelfUpdater.applyDownloadedArchive(
+                                res.localURL,
+                                replacing: currentBundleURL,
+                                expectedBundleID: expectedBundleID,
+                                expectedTeamID: expectedTeamID,
+                                sha256Verified: res.sha256Verified
+                            )
+                        }.value
+
+                        self.boundHost?.flushPendingStateWrites()
+                        self.persistHostKV("last_updated_from_version", receipt.previousVersion ?? ModivCommunityConfig.currentAppVersion)
+                        CoreDaemonController.shared.stopDaemonForAppUpgrade()
+                        self.showToast(
+                            self.lang == .ko
+                                ? "Modiv v\(receipt.installedVersion) 설치 완료 · 자동 재실행합니다"
+                                : "Installed Modiv v\(receipt.installedVersion) · Relaunching..."
+                        )
+                        try? await Task.sleep(for: .milliseconds(450))
+                        PermissionOnboardingView.relaunchModivApp()
+                        return
+                    } catch let err as ModivSelfUpdateError {
+                        if case .targetNotWritable = err {
+                            // 비관리자 /Applications 쓰기 제한 시 검증된 DMG를 안전하게 Finder로 오픈
+                            self.updateState = .downloaded(localFileURL: res.localURL, sha256Verified: res.sha256Verified)
+                            NSWorkspace.shared.open(res.localURL)
+                            self.showToast(
+                                self.lang == .ko
+                                    ? "쓰기 권한이 필요해 검증된 Modiv v\(release.version) 설치 파일을 열었습니다"
+                                    : "Opened verified Modiv v\(release.version) installer"
+                            )
+                            return
+                        }
+                        throw err
+                    }
+                }
+
                 self.updateState = .downloaded(localFileURL: res.localURL, sha256Verified: res.sha256Verified)
                 NSWorkspace.shared.open(res.localURL)
                 self.showToast(
@@ -268,8 +315,11 @@ public enum ToolbarTier: Equatable {
                 )
             } catch {
                 self.updateState = .failed(error.localizedDescription)
-                NSWorkspace.shared.open(release.htmlURL)
-                self.showToast(self.lang == .ko ? "브라우저에서 릴리스 페이지를 열었습니다" : "Opened release page in browser")
+                self.showToast(
+                    self.lang == .ko
+                        ? "업데이트 적용 실패: \(error.localizedDescription)"
+                        : "Update failed: \(error.localizedDescription)"
+                )
             }
         }
     }

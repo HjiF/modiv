@@ -102,6 +102,7 @@ public enum ModivAnnouncementSeverity: String, Codable, Sendable, Equatable {
 public struct ModivAnnouncement: Identifiable, Codable, Sendable, Equatable {
     public let id: String
     public let publishedAt: String
+    public let version: String?
     public let severity: ModivAnnouncementSeverity
     public let pinned: Bool
     public let titleKo: String
@@ -120,6 +121,7 @@ public struct ModivAnnouncement: Identifiable, Codable, Sendable, Equatable {
     public init(
         id: String,
         publishedAt: String,
+        version: String? = nil,
         severity: ModivAnnouncementSeverity = .info,
         pinned: Bool = false,
         titleKo: String,
@@ -133,6 +135,7 @@ public struct ModivAnnouncement: Identifiable, Codable, Sendable, Equatable {
     ) {
         self.id = id
         self.publishedAt = publishedAt
+        self.version = version
         self.severity = severity
         self.pinned = pinned
         self.titleKo = titleKo
@@ -143,6 +146,53 @@ public struct ModivAnnouncement: Identifiable, Codable, Sendable, Equatable {
         self.actionLabelEn = actionLabelEn
         self.actionURL = actionURL
         self.minAppVersion = minAppVersion
+    }
+}
+
+/// 공지사항·체인지로그 게시판 순수 페이징 유틸리티 (단위 테스트 가능).
+public enum AnnouncementBoardPaginator {
+    public static func totalPages(itemCount: Int, pageSize: Int) -> Int {
+        guard itemCount > 0, pageSize > 0 else { return 1 }
+        return (itemCount + pageSize - 1) / pageSize
+    }
+
+    public static func clampedPage(_ page: Int, itemCount: Int, pageSize: Int) -> Int {
+        let maxPage = totalPages(itemCount: itemCount, pageSize: pageSize)
+        return min(max(1, page), maxPage)
+    }
+
+    public static func slice<T>(_ items: [T], page: Int, pageSize: Int) -> [T] {
+        guard !items.isEmpty, pageSize > 0 else { return [] }
+        let safePage = clampedPage(page, itemCount: items.count, pageSize: pageSize)
+        let start = (safePage - 1) * pageSize
+        let end = min(items.count, start + pageSize)
+        guard start < end else { return [] }
+        return Array(items[start..<end])
+    }
+
+    public static func itemRange(itemCount: Int, page: Int, pageSize: Int) -> (start: Int, end: Int) {
+        guard itemCount > 0, pageSize > 0 else { return (0, 0) }
+        let safePage = clampedPage(page, itemCount: itemCount, pageSize: pageSize)
+        let start = (safePage - 1) * pageSize + 1
+        let end = min(itemCount, safePage * pageSize)
+        return (start, end)
+    }
+
+    /// 최대 7개 슬롯 안에 현재 페이지 주변과 첫/끝 페이지를 깔끔히 배치한다 (nil은 '...' 생략 기호).
+    public static func visiblePageSlots(current: Int, total: Int) -> [Int?] {
+        guard total > 1 else { return [1] }
+        if total <= 7 {
+            return (1...total).map { Optional($0) }
+        }
+        let cur = min(max(1, current), total)
+        var slots: [Int?] = [1]
+        let left = max(2, cur - 1)
+        let right = min(total - 1, cur + 1)
+        if left > 2 { slots.append(nil) }
+        for p in left...right { slots.append(p) }
+        if right < total - 1 { slots.append(nil) }
+        slots.append(total)
+        return slots
     }
 }
 
@@ -391,19 +441,35 @@ public final class ModivCommunityClient: @unchecked Sendable {
     }
 
     public static func defaultOfflineAnnouncements() -> [ModivAnnouncement] {
-        [
+        // 1순위: 앱 번들 내장 announcements.json, 2순위: 개발 워크스페이스 catalog/announcements.json
+        let candidateURLs: [URL] = [
+            Bundle.main.url(forResource: "announcements", withExtension: "json"),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("catalog/announcements.json")
+        ].compactMap { $0 }
+
+        for url in candidateURLs {
+            if let data = try? Data(contentsOf: url),
+               let feed = try? JSONDecoder().decode(ModivAnnouncementFeed.self, from: data),
+               !feed.items.isEmpty {
+                return feed.items
+            }
+        }
+
+        return [
             ModivAnnouncement(
-                id: "modiv-v1-opensource-launch",
+                id: "modiv-v1-0-0-release",
                 publishedAt: "2026-12-27",
+                version: "v1.0.0",
                 severity: .release,
-                pinned: false,
-                titleKo: "Modiv 오픈소스 공식 스토어 출범 (26종 네이티브 플래그십)",
-                titleEn: "Modiv Open-Source Official Store Launch (26 Native Flagships)",
-                bodyKo: "MX 마우스 프로, 디스플레이 DDC Pro(실측 동기화·공장 초기화·HDR), 창 스냅·코어 엔진 분리 등 26종 네이티브 모듈을 무료 오픈소스로 제공합니다. 필요한 새 모듈이나 버그는 앱 안에서 원클릭으로 신청·신고할 수 있습니다.",
-                bodyEn: "26 native flagship studios including MX Mouse Pro, Display DDC Pro, Window Snap, and Core Engine separation are now open-source and free. Report bugs or request new official store modules in one click.",
-                actionLabelKo: "신규 모듈 신청",
-                actionLabelEn: "Request a Module",
-                actionURL: ModivFeedbackRouter.issueURL(kind: .newModuleRequest).absoluteString
+                pinned: true,
+                titleKo: "Modiv v1.0.0 정식 출시 및 전체 체인지로그",
+                titleEn: "Modiv v1.0.0 Official Release & Full Changelog",
+                bodyKo: "MX 마우스 프로, 디스플레이 DDC Pro, 창 스냅·코어 엔진 분리 등 26종 네이티브 모듈을 무료 오픈소스로 제공합니다.",
+                bodyEn: "26 native flagship studios including MX Mouse Pro, Display DDC Pro, Window Snap, and Core Engine separation are now open source and free.",
+                actionLabelKo: "릴리스 페이지 열기",
+                actionLabelEn: "Open Release",
+                actionURL: ModivCommunityConfig.releasesWebURL.absoluteString
             )
         ]
     }

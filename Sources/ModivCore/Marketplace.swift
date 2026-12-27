@@ -127,11 +127,13 @@ public final class MarketplaceClient: @unchecked Sendable {
     private let lock = NSLock()
     private let sandbox = ScriptSandbox()
     private let signingKey: Curve25519.Signing.PrivateKey
+    private let session: URLSession
 
-    public init(vaultRootURL: URL, remoteRegistryURL: URL? = nil) throws {
+    public init(vaultRootURL: URL, remoteRegistryURL: URL? = nil, session: URLSession = .shared) throws {
         self.registryDirURL = vaultRootURL.appendingPathComponent("Marketplace", isDirectory: true)
         self.registryFileURL = self.registryDirURL.appendingPathComponent("registry.json", isDirectory: false)
         self.remoteRegistryURL = remoteRegistryURL
+        self.session = session
         self.signingKey = Curve25519.Signing.PrivateKey()
         try fm.createDirectory(at: self.registryDirURL, withIntermediateDirectories: true)
         try seedIfNeeded()
@@ -400,10 +402,34 @@ public final class MarketplaceClient: @unchecked Sendable {
     public func fetchRemoteEntries() async throws -> [MarketplaceEntry] {
         guard let base = remoteRegistryURL else { return try listEntries() }
         let url = base.appendingPathComponent("api/v1/plugins")
-        let (data, _) = try await URLSession.shared.data(from: url)
+        let (data, resp) = try await session.data(from: url)
+        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw VaultError.ioError("원격 마켓플레이스 목록 조회 실패 (HTTP \(http.statusCode))")
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode([MarketplaceEntry].self, from: data)
+    }
+
+    /// 원격 레지스트리에서 단일 플러그인 최신 패키지를 다운로드·7단계 보안 게이트 검증 후 로컬 레지스트리에 반영한다.
+    public func fetchRemotePackage(pluginID: String) async throws -> ModivPackage {
+        guard let base = remoteRegistryURL else {
+            if let local = try fetchPackage(pluginID: pluginID) {
+                return local
+            }
+            throw VaultError.ioError("원격 마켓플레이스 URL이 설정되어 있지 않습니다.")
+        }
+        let url = base.appendingPathComponent("api/v1/plugins/\(pluginID)")
+        let (data, resp) = try await session.data(from: url)
+        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw VaultError.ioError("원격 플러그인 다운로드 실패 (HTTP \(http.statusCode))")
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let pkg = try decoder.decode(ModivPackage.self, from: data)
+        _ = try ModuleSecurityGate.enforce(pkg, sandbox: sandbox)
+        _ = try publishPackage(pkg)
+        return pkg
     }
 
     public func uploadRemotePackage(_ package: ModivPackage) async throws {
@@ -415,7 +441,7 @@ public final class MarketplaceClient: @unchecked Sendable {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         req.httpBody = try encoder.encode(package)
-        let (_, resp) = try await URLSession.shared.data(for: req)
+        let (_, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw VaultError.ioError("원격 마켓플레이스 업로드 실패 (HTTP \(http.statusCode))")
         }

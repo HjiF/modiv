@@ -174,7 +174,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .elevatedCard(16)
 
-                    // 자동 업데이트 및 로그인 실행 카드
+                    // 자동 업데이트 및 로그인 실행 카드 (앱 업데이트 확인·다운로드 전담)
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             iconBadge("arrow.triangle.2.circlepath", tint: M.accent)
@@ -182,10 +182,53 @@ struct SettingsView: View {
                                 .font(M.Fonts.title)
                                 .foregroundStyle(M.ink)
                             Spacer()
-                            Action("arrow.clockwise", appState.t("common.check_now"), kind: .soft) {
-                                runUpdateCheck()
+                            StatusPill(label: "v\(ModivCommunityConfig.currentAppVersion)", tone: appState.hasAvailableAppUpdate ? .warn : .neutral)
+                        }
+
+                        // 앱 버전 · GitHub Releases 자동 업데이트 확인/다운로드 상태 행
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 1.5) {
+                                    Text(appState.t("community.app_update_title"))
+                                        .font(M.Fonts.label)
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(M.ink)
+                                        .lineLimit(1)
+                                    Text(appUpdateStatusLine)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(M.sub)
+                                        .lineLimit(2)
+                                }
+                                Spacer(minLength: 4)
+                                switch appState.updateState {
+                                case .checking, .downloading:
+                                    ProgressView().controlSize(.small)
+                                case .updateAvailable(let rel):
+                                    Primary(title: L10n.tf("community.update_download", lang: appState.lang, rel.version), icon: "arrow.down.circle") {
+                                        appState.downloadAndOpenUpdate(rel)
+                                    }
+                                case .downloaded(let fileURL, _):
+                                    Primary(title: appState.t("community.update_open_installer"), icon: "folder.fill") {
+                                        NSWorkspace.shared.open(fileURL)
+                                    }
+                                default:
+                                    Action("arrow.clockwise", appState.t("community.update_check"), kind: .soft) {
+                                        runUpdateCheck()
+                                    }
+                                }
+                            }
+
+                            if case .updateAvailable(let rel) = appState.updateState, !rel.releaseNotes.isEmpty {
+                                Text(rel.releaseNotes.prefix(200))
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(M.sub)
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(M.card, in: M.shape(8))
                             }
                         }
+                        .padding(10)
+                        .background(M.over, in: M.shape(11))
 
                         compactMetricRow(
                             title: appState.t("settings.auto_check_app"),
@@ -350,15 +393,15 @@ struct SettingsView: View {
                         : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                     spacing: 12
                 ) {
-                    // 커뮤니티 · 피드백 · 공지사항 카드
+                    // Modiv 정보 · 오픈소스 카드 (단순·정돈)
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            iconBadge("megaphone.fill", tint: M.accent)
-                            Text(appState.t("settings.community_card_title"))
+                            iconBadge("sparkles", tint: M.accent)
+                            Text("Modiv · Open Source")
                                 .font(M.Fonts.title)
                                 .foregroundStyle(M.ink)
                             Spacer()
-                            StatusPill(label: "MIT · v\(ModivCommunityConfig.currentAppVersion)", tone: .accent)
+                            StatusPill(label: "GPL-3.0 · v\(ModivCommunityConfig.currentAppVersion)", tone: .accent)
                         }
 
                         Text(appState.t("settings.community_card_desc"))
@@ -366,27 +409,18 @@ struct SettingsView: View {
                             .foregroundStyle(M.sub)
 
                         FlowChipLayout(spacing: 7, rowSpacing: 7) {
-                            Action("bell.badge.fill", appState.t("community.announcements"), kind: .primary) {
-                                appState.showCommunityCenter = true
+                            Action("lifepreserver", appState.t("support.title"), kind: .soft) {
+                                appState.showSupportSheet = true
                             }
-                            Action("plus.app.fill", appState.t("store.request_module"), kind: .soft) {
-                                appState.openFeedback(kind: .newModuleRequest)
-                            }
-                            Action("ant.fill", appState.t("community.report_bug"), kind: .soft) {
-                                appState.openFeedback(kind: .bugReport)
-                            }
-                            Action("lightbulb.fill", appState.t("community.feature_request"), kind: .soft) {
-                                appState.openFeedback(kind: .featureRequest)
+                            Action("bell", appState.t("community.announcements"), kind: .soft) {
+                                appState.showAnnouncementsSheet = true
                             }
                             Action(
                                 appState.hasStarredGitHub ? "star.fill" : "star",
-                                appState.formattedStarCount.map { "GitHub Star (\($0))" } ?? appState.t("star.cta_button"),
+                                appState.formattedStarCount.map { "Star (\($0))" } ?? "GitHub Star",
                                 kind: appState.hasStarredGitHub ? .soft : .primary
                             ) {
                                 appState.openGitHubStar()
-                            }
-                            Action("heart.fill", appState.t("community.sponsors"), kind: .soft) {
-                                NSWorkspace.shared.open(ModivCommunityConfig.sponsorsWebURL)
                             }
                         }
                     }
@@ -564,12 +598,31 @@ struct SettingsView: View {
         .background(M.over, in: M.shape(10))
     }
 
+    private var appUpdateStatusLine: String {
+        switch appState.updateState {
+        case .idle:
+            return L10n.tf("community.update_latest", lang: appState.lang, ModivCommunityConfig.currentAppVersion)
+        case .checking:
+            return appState.t("community.update_checking")
+        case .upToDate(let cur):
+            return L10n.tf("community.update_latest", lang: appState.lang, cur)
+        case .updateAvailable(let rel):
+            return L10n.tf("community.update_available", lang: appState.lang, rel.version)
+        case .downloading:
+            return appState.t("community.update_downloading")
+        case .downloaded(_, let verified):
+            return "\(appState.t("community.update_open_installer"))\(verified ? " (SHA-256 OK)" : "")"
+        case .failed(let msg):
+            return msg
+        }
+    }
+
     private func runUpdateCheck() {
         Task { @MainActor in
             await appState.checkForAppUpdate(userInitiated: true)
             let cnt = await host.checkForUpdates(includeRemote: true)
             if cnt > 0 && host.autoUpdateEnabled {
-                let applied = host.updateAllPlugins()
+                let applied = await host.updateAllPluginsAsync()
                 appState.showToast(isKo ? "\(applied)개 모듈 자동 업데이트 완료" : "Auto-updated \(applied) tools")
             } else if cnt > 0 {
                 appState.showToast(isKo ? "업데이트 가능 \(cnt)개 발견" : "\(cnt) updates available")

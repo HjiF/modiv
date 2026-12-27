@@ -231,11 +231,55 @@ final class CoreDaemonController: ObservableObject {
         }
     }
 
+    /// 앱 자체 버전 업그레이드 직전, 구버전 바이너리로 실행 중인 코어 데몬을 안전하게 중지한다.
+    func stopDaemonForAppUpgrade() {
+        DistributedNotificationCenter.default().postNotificationName(
+            CoreDaemonIPC.shutdownNotification,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+        if let alive = CoreDaemonIPC.probeRunningDaemon(), alive.pid > 0 {
+            kill(alive.pid, SIGTERM)
+        }
+    }
+
     /// UI 시작 시 실행 중인 코어 데몬이 있으면 중복 후킹 없이 즉시 위임 모드로 결합한다.
+    /// 앱 업데이트 직후 구버전 코어 데몬이 남아 있으면 새 바이너리로 자동 무중단 교체한다.
     func reconcileOnUILaunch(host: PluginHost) {
         wiredHost = host
         let wantCore = (try? host.vault.getKV(pluginID: "_host", key: "core_daemon_enabled")) == "true"
+        let currentAppVersion = ModivCommunityConfig.currentAppVersion
         refreshServiceStatuses()
+
+        if let alive = runningDaemonStatus,
+           !alive.bundleVersion.isEmpty,
+           alive.bundleVersion != currentAppVersion {
+            stopDaemonForAppUpgrade()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                for _ in 0..<10 {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    if CoreDaemonIPC.probeRunningDaemon() == nil { break }
+                }
+                if wantCore {
+                    let service = SMAppService.agent(plistName: CoreDaemonIPC.agentPlistName)
+                    if service.status == .enabled {
+                        try? await service.unregister()
+                    }
+                    try? service.register()
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if CoreDaemonIPC.probeRunningDaemon() == nil {
+                        self.launchCoreDaemonProcessFallback()
+                    }
+                    try? await Task.sleep(for: .milliseconds(350))
+                }
+                self.refreshServiceStatuses()
+                self.reconcileDelegation(host: host)
+            }
+            return
+        }
+
         if wantCore && runningDaemonStatus == nil {
             let service = SMAppService.agent(plistName: CoreDaemonIPC.agentPlistName)
             if service.status != .enabled {

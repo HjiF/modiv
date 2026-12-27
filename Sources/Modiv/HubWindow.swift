@@ -144,9 +144,15 @@ struct HubView: View {
                 syncForegroundScheduler()
                 appState.refreshCommunityFeeds(checkUpdates: true)
             }
-            .sheet(isPresented: $appState.showCommunityCenter) {
-                ModivCommunityCenterSheet(host: host, appState: appState) {
-                    appState.showCommunityCenter = false
+            .sheet(isPresented: $appState.showAnnouncementsSheet) {
+                ModivAnnouncementsSheet(appState: appState) {
+                    appState.showAnnouncementsSheet = false
+                }
+                .environment(\.colorScheme, appState.resolvedColorScheme)
+            }
+            .sheet(isPresented: $appState.showSupportSheet) {
+                ModivSupportSheet(appState: appState) {
+                    appState.showSupportSheet = false
                 }
                 .environment(\.colorScheme, appState.resolvedColorScheme)
             }
@@ -335,9 +341,32 @@ struct HubView: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
 
-            // 하단 고정: 설정 + 청정 상태
+            // 하단 고정: [설정] | [지원] 반반 분할 + 청정 상태
             VStack(spacing: 6) {
-                sidebarNavRow(tab: .settings, badge: nil)
+                HStack(spacing: 6) {
+                    sidebarFooterSplitButton(
+                        key: "nav.settings",
+                        icon: HubTab.settings.icon,
+                        title: HubTab.settings.title(lang: appState.lang),
+                        active: appState.selectedTab == .settings,
+                        showDot: appState.hasAvailableAppUpdate
+                    ) {
+                        if appState.selectedTab != .settings {
+                            appState.selectedTab = .settings
+                        }
+                    }
+
+                    sidebarFooterSplitButton(
+                        key: "nav.support",
+                        icon: "lifepreserver",
+                        title: appState.t("sidebar.support"),
+                        active: appState.showSupportSheet,
+                        showDot: false
+                    ) {
+                        appState.showSupportSheet = true
+                    }
+                }
+
                 HStack(spacing: 6) {
                     Glyph("checkmark.shield.fill", 11).foregroundStyle(M.accent)
                     Text(appState.t("common.clean"))
@@ -353,6 +382,43 @@ struct HubView: View {
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .crystal(.sidebar, 18)
+    }
+
+    private func sidebarFooterSplitButton(
+        key: String,
+        icon: String,
+        title: String,
+        active: Bool,
+        showDot: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let hovered = hoveredSidebarKey == key
+        return Button(action: action) {
+            HStack(spacing: 5) {
+                Glyph(icon, 12.5)
+                    .foregroundStyle(active ? M.selectedInk : M.sub)
+                Text(title)
+                    .font(M.Fonts.label)
+                    .fontWeight(active ? .bold : .medium)
+                    .foregroundStyle(active ? M.selectedInk : M.ink.opacity(0.86))
+                    .lineLimit(1)
+                if showDot {
+                    Circle()
+                        .fill(active ? M.selectedInk : M.accent)
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: 32)
+            .background(active ? M.selectedRow : (hovered ? M.hoverRow : M.over), in: M.shape(9))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isOver in
+            if isOver { hoveredSidebarKey = key }
+            else if hoveredSidebarKey == key { hoveredSidebarKey = nil }
+        }
     }
 
     private func sidebarNavRow(tab: HubTab, badge: String?) -> some View {
@@ -457,8 +523,11 @@ struct HubView: View {
                 }
                 if hasUpdate {
                     Button(isKo ? "최신 버전으로 업데이트" : "Update to Latest") {
-                        _ = try? host.updatePlugin(pluginID: rec.id)
-                        appState.showToast(isKo ? "\(meta.name) 업데이트 완료" : "Updated \(meta.name)")
+                        Task { @MainActor in
+                            if let updated = try? await host.updatePluginAsync(pluginID: rec.id) {
+                                appState.showToast(isKo ? "\(meta.name) v\(updated.manifest.version) 업데이트 완료" : "Updated \(meta.name) to v\(updated.manifest.version)")
+                            }
+                        }
                     }
                 }
                 Button(rec.state == .active ? appState.t("common.pause") : appState.t("common.resume")) {
@@ -518,6 +587,10 @@ struct HubView: View {
             }
 
             Spacer(minLength: 4)
+
+            Tool("lifepreserver", appState.t("support.title"), selected: appState.showSupportSheet, side: 30) {
+                appState.showSupportSheet = true
+            }
 
             // 설치된 모든 도구를 카테고리별 네이티브 메뉴로 즉시 선택 (가로 스크롤 제로!)
             Menu {
@@ -647,8 +720,11 @@ struct HubView: View {
 
                     if let upd = host.availableUpdates[rec.id] {
                         Button {
-                            _ = try? host.updatePlugin(pluginID: rec.id)
-                            appState.showToast(isKo ? "\(meta.name) v\(upd.latestVersion) 업데이트 완료" : "Updated to v\(upd.latestVersion)")
+                            Task { @MainActor in
+                                if let updated = try? await host.updatePluginAsync(pluginID: rec.id) {
+                                    appState.showToast(isKo ? "\(meta.name) v\(updated.manifest.version) 업데이트 완료" : "Updated to v\(updated.manifest.version)")
+                                }
+                            }
                         } label: {
                             StatusPill(
                                 label: isKo ? "업데이트 v\(upd.latestVersion)" : "Update v\(upd.latestVersion)",

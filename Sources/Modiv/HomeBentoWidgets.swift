@@ -794,8 +794,8 @@ struct HomeBentoWidgetContent: View {
                 Action("bag.fill", appState.t("tab.marketplace"), kind: .soft) {
                     appState.selectedTab = .marketplace
                 }
-                Action("megaphone.fill", appState.t("home.updates_feedback"), kind: .soft) {
-                    appState.showCommunityCenter = true
+                Action("lifepreserver", appState.t("sidebar.support"), kind: .soft) {
+                    appState.showSupportSheet = true
                 }
             }
 

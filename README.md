@@ -13,7 +13,7 @@
 <br />
 
 [![GitHub Stars](https://img.shields.io/github/stars/ezBuilder/modiv?style=for-the-badge&color=F59E0B&label=Star%20on%20GitHub)](https://github.com/ezBuilder/modiv/stargazers)
-[![License: MIT](https://img.shields.io/badge/License-MIT-0EA5E9?style=for-the-badge)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-2563EB?style=for-the-badge)](Package.swift)
 [![Flagships](https://img.shields.io/badge/Curated_Store-26_Studios-0284C7?style=for-the-badge)](#26-native-flagship-studios)
@@ -57,7 +57,7 @@ Most macOS power users install **10 to 20 separate resident apps and background 
 | **Measured Memory (`phys_footprint`)** | 1.5 GB – 3.0 GB+ | **~47 MB** |
 | **Uninstall Residue** | Scattered `~/Library/Preferences` & caches | **0 Bytes** (Single opaque Vault) |
 | **Network & Privacy** | Cloud accounts & forced telemetry | **100% Local & Auditable Open Source** |
-| **Annual Software Cost** | **$1,228 / yr** | **$0 Forever (MIT License)** |
+| **Annual Software Cost** | **$1,228 / yr** | **$0 Forever (GPL-3.0 License)** |
 | **Store Quality** | Fragmented installs & inconsistent UI | **Curated Official Store + 1-Click Starter Packs** |
 
 ---
@@ -221,5 +221,5 @@ Modiv automatically follows macOS system language and supports instant live swit
 ---
 
 <div align="center">
-  <sub>MIT License &middot; Built natively for macOS with Swift, SwiftUI, AppKit, CoreGraphics, IOKit, CoreAudio, and Rust.</sub>
+  <sub>GPL-3.0 License &middot; Built natively for macOS with Swift, SwiftUI, AppKit, CoreGraphics, IOKit, CoreAudio, and Rust.</sub>
 </div>
