@@ -110,6 +110,14 @@ struct HubView: View {
                     .frame(width: w, height: h, alignment: .top)
                 }
 
+                if appState.showPermissionOnboarding {
+                    PermissionOnboardingView(host: host, appState: appState) {
+                        appState.showPermissionOnboarding = false
+                    }
+                    .frame(width: w, height: h)
+                    .zIndex(50)
+                }
+
                 if let toast = appState.toastMessage {
                     VStack {
                         Spacer()
@@ -728,13 +736,17 @@ struct HubView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .elevatedCard(18)
                 } else if rec.manifest.runtimeKind == .nativeFlagship {
-                    FlagshipStudioRouter.shared.hubView(
-                        for: rec.id,
-                        host: host,
-                        appState: appState,
-                        availableWidth: availableWidth - hPad * 2
-                    )
-                    .id(rec.id)
+                    VStack(alignment: .leading, spacing: 10) {
+                        ModulePermissionBanner(manifest: rec.manifest, appState: appState)
+                        FlagshipStudioRouter.shared.hubView(
+                            for: rec.id,
+                            host: host,
+                            appState: appState,
+                            availableWidth: availableWidth - hPad * 2
+                        )
+                        .id(rec.id)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else if let tree = host.activeTrees[rec.id] {
                     NativeReconcilerView(

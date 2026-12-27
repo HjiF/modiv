@@ -1,36 +1,67 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 import CoreGraphics
 import EventKit
 import Foundation
 import IOKit.hid
+import Speech
 
-/// Modiv 플래그십 12종이 사용하는 macOS TCC 권한 6종 열거형.
+/// Modiv 플래그십 26종이 사용하는 macOS TCC 권한 9종 열거형.
 public enum TCCPermissionKind: String, CaseIterable, Sendable, Identifiable {
     case accessibility
+    case inputMonitoring
     case screenRecording
     case audioCapture
     case calendar
+    case camera
+    case microphone
+    case speechRecognition
     case fullDiskAccess
-    case inputMonitoring
 
     public var id: String { rawValue }
+
+    /// 첫 설치 시 가장 먼저 권장되는 핵심 3대 시스템 권한 여부
+    public var isCoreRecommended: Bool {
+        switch self {
+        case .accessibility, .inputMonitoring, .screenRecording:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// macOS에서 권한 변경 후 앱 재시작 시 확실히 반영되는 권한 여부
+    public var requiresAppRestart: Bool {
+        switch self {
+        case .screenRecording, .inputMonitoring, .fullDiskAccess, .audioCapture:
+            return true
+        default:
+            return false
+        }
+    }
 
     public var settingsURL: URL {
         let raw: String
         switch self {
         case .accessibility:
             raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        case .inputMonitoring:
+            raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
         case .screenRecording:
             raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
         case .audioCapture:
             raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture"
         case .calendar:
             raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"
+        case .camera:
+            raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"
+        case .microphone:
+            raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+        case .speechRecognition:
+            raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition"
         case .fullDiskAccess:
             raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
-        case .inputMonitoring:
-            raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
         }
         return URL(string: raw)!
     }
@@ -38,67 +69,116 @@ public enum TCCPermissionKind: String, CaseIterable, Sendable, Identifiable {
     public var iconSymbol: String {
         switch self {
         case .accessibility: return "hand.raised.fill"
+        case .inputMonitoring: return "keyboard"
         case .screenRecording: return "rectangle.dashed.badge.record"
         case .audioCapture: return "waveform.badge.mic"
         case .calendar: return "calendar"
+        case .camera: return "camera.fill"
+        case .microphone: return "mic.fill"
+        case .speechRecognition: return "captions.bubble.fill"
         case .fullDiskAccess: return "internaldrive.fill"
-        case .inputMonitoring: return "keyboard"
         }
     }
 
     public var titleKo: String {
         switch self {
         case .accessibility: return "손쉬운 사용"
+        case .inputMonitoring: return "입력 모니터링"
         case .screenRecording: return "화면 및 시스템 오디오 녹화"
         case .audioCapture: return "시스템 오디오 캡처"
         case .calendar: return "캘린더 전체 접근"
+        case .camera: return "카메라"
+        case .microphone: return "마이크"
+        case .speechRecognition: return "음성 인식"
         case .fullDiskAccess: return "전체 디스크 접근"
-        case .inputMonitoring: return "입력 모니터링"
         }
     }
 
     public var titleEn: String {
         switch self {
         case .accessibility: return "Accessibility"
+        case .inputMonitoring: return "Input Monitoring"
         case .screenRecording: return "Screen Recording"
         case .audioCapture: return "System Audio Capture"
         case .calendar: return "Full Calendar Access"
+        case .camera: return "Camera"
+        case .microphone: return "Microphone"
+        case .speechRecognition: return "Speech Recognition"
         case .fullDiskAccess: return "Full Disk Access"
-        case .inputMonitoring: return "Input Monitoring"
+        }
+    }
+
+    public var usedByKo: String {
+        switch self {
+        case .accessibility: return "윈도우 스냅 · 한영 전환 · 팝업 액션 · 대화상자 점프"
+        case .inputMonitoring: return "MX 마우스 프로 · 텍스트 확장 · 키캐스터 · 타건음"
+        case .screenRecording: return "캡처 · Vision OCR · AltTab 썸네일 · 스포이드"
+        case .audioCapture: return "앱별 오디오 믹서 (ProcessTap) · 10밴드 EQ"
+        case .calendar: return "캘린더 · 미팅 1분 전 알림 · 화상회의 원클릭"
+        case .camera: return "즉석 웹캠 거울 (닫힘 시 0ms 소등)"
+        case .microphone: return "온디바이스 실시간 음성 받아쓰기"
+        case .speechRecognition: return "오프라인 음성 전사 · SRT/VTT 자막 생성"
+        case .fullDiskAccess: return "Mac 클리너 · 디스크 맵 · 보안 감사 정밀 스캔"
+        }
+    }
+
+    public var usedByEn: String {
+        switch self {
+        case .accessibility: return "Window Snap, Caret IME, Pop Actions & Dialog Jump"
+        case .inputMonitoring: return "MX Mouse Pro, Text Expander, KeyCastr & Key Sounds"
+        case .screenRecording: return "Capture, Vision OCR, Live Switcher & Color Picker"
+        case .audioCapture: return "Per-App Audio Mixer (ProcessTap) & 10-Band EQ"
+        case .calendar: return "Meeting Alerts, Mini Calendar & One-Click Join"
+        case .camera: return "Instant Webcam Mirror (0ms LED off on close)"
+        case .microphone: return "On-Device Live Voice Dictation"
+        case .speechRecognition: return "Offline Transcription & SRT/VTT Subtitles"
+        case .fullDiskAccess: return "Deep Cleaner, Disk Map & Security Persistence Audit"
         }
     }
 
     public var detailKo: String {
         switch self {
         case .accessibility:
-            return "창 스냅·커서 옆 한영 배지·자동 붙여넣기에 사용합니다. 미승인 시에도 읽기·복사는 정상 동작합니다."
+            return "창 스냅·커서 옆 한영 배지·선택 텍스트 팝업·대화상자 점프에 사용합니다."
+        case .inputMonitoring:
+            return "MX 마우스 버튼·외장 휠 관성·텍스트 확장·단축키 HUD에 사용합니다."
         case .screenRecording:
-            return "스크린샷·OCR·열린 창 실시간 썸네일 스위처에 사용합니다. 미승인 시 아이콘 카드로 폴백합니다."
+            return "스크린샷·Vision OCR·열린 창 실시간 썸네일 스위처에 사용합니다."
         case .audioCapture:
-            return "앱별 볼륨 믹서(ProcessTap)에 사용합니다. 미승인 시 마스터 음량·BT 마이크 가드는 정상 동작합니다."
+            return "가상 드라이버 없이 앱별 볼륨 믹서(ProcessTap)를 구동하는 데 사용합니다."
         case .calendar:
             return "다음 회의 카운트다운·미팅 1분 전 알림·미니 달력에 사용합니다."
+        case .camera:
+            return "즉석 웹캠 거울 프리뷰에만 사용하며 창을 닫으면 즉시 소등됩니다."
+        case .microphone:
+            return "100% 온디바이스 실시간 음성 받아쓰기에만 사용하며 외부 전송은 0 B입니다."
+        case .speechRecognition:
+            return "Apple 온디바이스 음성 엔진으로 SRT/VTT 자막을 로컬 생성합니다."
         case .fullDiskAccess:
-            return "보호 영역 잔여물 정밀 감사에 사용합니다. 미승인 시 일반 홈·앱·라이브러리 스캔이 동작합니다."
-        case .inputMonitoring:
-            return "외장 마우스 휠 독립 반전·관성 스크롤·미디어 키 라우팅에 사용합니다."
+            return "보호 영역 캐시·잔여물 정밀 감사에 사용하며 미승인 시 일반 스캔으로 폴백합니다."
         }
     }
 
     public var detailEn: String {
         switch self {
         case .accessibility:
-            return "Used for window snapping, caret IME badge, and auto-paste. Copy & list still work without it."
+            return "Used for window snapping, caret IME badge, Pop Actions, and Dialog Jump."
+        case .inputMonitoring:
+            return "Used for MX Mouse buttons, smooth wheel inertia, Text Expander, and KeyCastr."
         case .screenRecording:
-            return "Used for ScreenCaptureKit shots, Vision OCR, and live window thumbnails. Falls back to app icon cards."
+            return "Used for ScreenCaptureKit shots, Vision OCR, and live window thumbnails."
         case .audioCapture:
-            return "Used for per-app audio ProcessTap mixing. Master volume and Bluetooth mic lock still work without it."
+            return "Used for native per-app ProcessTap volume mixing without virtual drivers."
         case .calendar:
             return "Used for upcoming meeting alerts, one-click join links, and the mini calendar."
+        case .camera:
+            return "Used only for instant mirror preview with 0ms LED shutoff on close."
+        case .microphone:
+            return "Used for 100% on-device live dictation with zero cloud uploads."
+        case .speechRecognition:
+            return "Used for offline Apple Speech transcription and SRT/VTT subtitle export."
         case .fullDiskAccess:
-            return "Used for deep protected library audits. Standard home and app cleanup works without it."
-        case .inputMonitoring:
-            return "Used for independent mouse wheel reverse, smooth inertia, and display media key routing."
+            return "Used for deep protected library audits. Standard home cleanup works without it."
         }
     }
 }
@@ -119,6 +199,8 @@ public struct TCCPermissionStatus: Identifiable, Sendable, Equatable {
     public let titleEn: String
     public let detailKo: String
     public let detailEn: String
+    public let usedByKo: String
+    public let usedByEn: String
 
     public var id: String { kind.rawValue }
     public var isGranted: Bool { state == .granted }
@@ -132,10 +214,12 @@ public struct TCCPermissionStatus: Identifiable, Sendable, Equatable {
         self.titleEn = kind.titleEn
         self.detailKo = kind.detailKo
         self.detailEn = kind.detailEn
+        self.usedByKo = kind.usedByKo
+        self.usedByEn = kind.usedByEn
     }
 }
 
-/// TCC 권한 6종 통합 상태 진단 및 시스템 설정 딥링크 관리자.
+/// TCC 권한 9종 통합 상태 진단 및 시스템 설정 딥링크 관리자.
 public final class PermissionCenter: @unchecked Sendable {
     public static let shared = PermissionCenter()
 
@@ -146,7 +230,7 @@ public final class PermissionCenter: @unchecked Sendable {
         TCCPermissionStatus(kind: kind, state: checkState(for: kind))
     }
 
-    /// TCC 6종 전체 상태 스냅샷을 반환한다.
+    /// TCC 9종 전체 상태 스냅샷을 반환한다.
     public func allStatuses() -> [TCCPermissionStatus] {
         TCCPermissionKind.allCases.map { status(for: $0) }
     }
@@ -155,30 +239,83 @@ public final class PermissionCenter: @unchecked Sendable {
         checkState(for: kind) == .granted
     }
 
-    /// 권한 요청(명시적 사용자 클릭 시에만 호출). 미지원 또는 딥링크 전용 항목은 시스템 설정을 연다.
+    /// 권한 요청(명시적 사용자 클릭 시에만 호출).
+    /// - 이미 거부(`.denied`)된 권한은 macOS가 팝업을 다시 띄우지 않으므로 즉시 해당 시스템 설정 패널을 연다.
+    /// - 미결정(`.notDetermined`) 권한은 네이티브 허용 팝업을 띄우고, 팝업이 차단되거나 거부되면 시스템 설정으로 안내한다.
     @discardableResult
     public func request(_ kind: TCCPermissionKind, prompt: Bool = true) async -> TCCPermissionState {
-        guard prompt else { return checkState(for: kind) }
+        let current = checkState(for: kind)
+        guard prompt else { return current }
+        if current == .granted { return .granted }
+
+        await MainActor.run {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+
         switch kind {
         case .accessibility:
             let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
             let opts = [key: true] as CFDictionary
             let ok = AXIsProcessTrustedWithOptions(opts)
+            if !ok { openSystemSettings(for: .accessibility) }
             return ok ? .granted : .denied
+
         case .screenRecording:
             let ok = CGRequestScreenCaptureAccess()
+            if !ok { openSystemSettings(for: .screenRecording) }
             return ok ? .granted : .denied
+
         case .inputMonitoring:
             let ok = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+            if !ok { openSystemSettings(for: .inputMonitoring) }
             return ok ? .granted : .denied
+
         case .calendar:
+            if current == .denied {
+                openSystemSettings(for: .calendar)
+                return .denied
+            }
             let store = EKEventStore()
             if #available(macOS 14.0, *) {
                 let granted = (try? await store.requestFullAccessToEvents()) ?? false
+                if !granted { openSystemSettings(for: .calendar) }
                 return granted ? .granted : .denied
             } else {
+                openSystemSettings(for: .calendar)
                 return checkState(for: .calendar)
             }
+
+        case .camera:
+            if current == .denied {
+                openSystemSettings(for: .camera)
+                return .denied
+            }
+            let granted = await AVCaptureDevice.requestAccess(for: .video)
+            if !granted { openSystemSettings(for: .camera) }
+            return granted ? .granted : .denied
+
+        case .microphone:
+            if current == .denied {
+                openSystemSettings(for: .microphone)
+                return .denied
+            }
+            let granted = await AVCaptureDevice.requestAccess(for: .audio)
+            if !granted { openSystemSettings(for: .microphone) }
+            return granted ? .granted : .denied
+
+        case .speechRecognition:
+            if current == .denied {
+                openSystemSettings(for: .speechRecognition)
+                return .denied
+            }
+            let auth = await withCheckedContinuation { cont in
+                SFSpeechRecognizer.requestAuthorization { status in
+                    cont.resume(returning: status)
+                }
+            }
+            if auth != .authorized { openSystemSettings(for: .speechRecognition) }
+            return auth == .authorized ? .granted : .denied
+
         case .audioCapture, .fullDiskAccess:
             openSystemSettings(for: kind)
             return checkState(for: kind)
@@ -208,36 +345,47 @@ public final class PermissionCenter: @unchecked Sendable {
         case .inputMonitoring:
             let access = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
             switch access {
-            case kIOHIDAccessTypeGranted:
-                return .granted
-            case kIOHIDAccessTypeDenied:
-                return .denied
-            default:
-                return .notDetermined
+            case kIOHIDAccessTypeGranted: return .granted
+            case kIOHIDAccessTypeDenied: return .denied
+            default: return .notDetermined
             }
 
         case .calendar:
             let auth = EKEventStore.authorizationStatus(for: .event)
             if #available(macOS 14.0, *) {
                 switch auth {
-                case .fullAccess, .writeOnly:
-                    return .granted
-                case .notDetermined:
-                    return .notDetermined
-                case .denied, .restricted:
-                    return .denied
-                @unknown default:
-                    return .denied
+                case .fullAccess, .writeOnly: return .granted
+                case .notDetermined: return .notDetermined
+                case .denied, .restricted: return .denied
+                @unknown default: return .denied
                 }
             } else {
                 switch auth {
-                case .authorized:
-                    return .granted
-                case .notDetermined:
-                    return .notDetermined
-                default:
-                    return .denied
+                case .authorized: return .granted
+                case .notDetermined: return .notDetermined
+                default: return .denied
                 }
+            }
+
+        case .camera:
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized: return .granted
+            case .notDetermined: return .notDetermined
+            default: return .denied
+            }
+
+        case .microphone:
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized: return .granted
+            case .notDetermined: return .notDetermined
+            default: return .denied
+            }
+
+        case .speechRecognition:
+            switch SFSpeechRecognizer.authorizationStatus() {
+            case .authorized: return .granted
+            case .notDetermined: return .notDetermined
+            default: return .denied
             }
 
         case .fullDiskAccess:
@@ -245,7 +393,6 @@ public final class PermissionCenter: @unchecked Sendable {
 
         case .audioCapture:
             if #available(macOS 14.2, *) {
-                // CoreAudio ProcessTap은 별도 프리플라이트 API가 없어 화면/시스템 오디오 권한 상태를 참조 폴백
                 return CGPreflightScreenCaptureAccess() ? .granted : .notDetermined
             }
             return .unavailable
@@ -254,16 +401,15 @@ public final class PermissionCenter: @unchecked Sendable {
 
     private func probeFullDiskAccess() -> Bool {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let protectedProbes = [
-            home.appendingPathComponent("Library/Safari/Bookmarks.plist").path,
-            home.appendingPathComponent("Library/Mail").path,
-            "/Library/Application Support/com.apple.TCC/TCC.db"
+        let protectedTargets = [
+            home.appendingPathComponent("Library/Safari"),
+            home.appendingPathComponent("Library/Mail"),
+            URL(fileURLWithPath: "/Library/Application Support/com.apple.TCC/TCC.db")
         ]
-        for path in protectedProbes where FileManager.default.fileExists(atPath: path) {
-            if Darwin.access(path, R_OK) == 0 {
+        for url in protectedTargets where FileManager.default.fileExists(atPath: url.path) {
+            if FileManager.default.isReadableFile(atPath: url.path) {
                 return true
             }
-            return false
         }
         return false
     }

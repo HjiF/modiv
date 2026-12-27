@@ -118,6 +118,14 @@ import SwiftUI
             return event
         }
 
+        let onboardingDone = (try? host.vault.getKV(pluginID: "_host", key: "onboarding_permissions_done_v1")) == "true"
+        let allGranted = PermissionCenter.shared.allStatuses().allSatisfy(\.isGranted)
+        if allGranted && !onboardingDone {
+            try? host.vault.setKV(pluginID: "_host", key: "onboarding_permissions_done_v1", value: "true")
+        } else if !onboardingDone {
+            appState.showPermissionOnboarding = true
+        }
+
         openHub(tab: .home)
     }
 

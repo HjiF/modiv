@@ -54,7 +54,7 @@ struct SettingsView: View {
                                 Text(appState.t("settings.language"))
                                     .font(M.Fonts.title)
                                     .foregroundStyle(M.ink)
-                                Text(isKo ? "13종 모듈 즉시 전환" : "Instant bilingual switch")
+                                Text(isKo ? "26종 모듈 즉시 전환" : "Instant bilingual switch")
                                     .font(M.Fonts.caption)
                                     .foregroundStyle(M.sub)
                             }
@@ -211,6 +211,9 @@ struct SettingsView: View {
                             label: "\(grantedCount)/\(permissionStatuses.count)",
                             tone: grantedCount == permissionStatuses.count ? .ok : .accent
                         )
+                        Action("wand.and.stars", isKo ? "권한 설정 튜토리얼" : "Setup Tutorial", kind: .soft) {
+                            appState.showPermissionOnboarding = true
+                        }
                         Tool("arrow.clockwise", appState.t("common.refresh"), side: 26) {
                             permissionStatuses = PermissionCenter.shared.allStatuses()
                         }

@@ -70,9 +70,9 @@ iconutil --convert icns "$temp/Modiv.iconset" -o "$app/Contents/Resources/Modiv.
 plutil -lint "$app/Contents/Info.plist"
 
 if [[ "$identity" == - ]]; then
-  codesign --force --sign - --identifier app.ezbuilder.modiv.dev "$app"
+  codesign --force --sign - --entitlements Resources/Modiv.entitlements --identifier app.ezbuilder.modiv.dev "$app"
 else
-  codesign --force --sign "$identity" --timestamp --options runtime --identifier app.ezbuilder.modiv "$app"
+  codesign --force --sign "$identity" --timestamp --options runtime --entitlements Resources/Modiv.entitlements --identifier app.ezbuilder.modiv "$app"
   details="$(codesign --display --verbose=4 "$app" 2>&1)"
   grep -Fxq "Authority=$identity" <<< "$details"
   grep -Eq '^Timestamp=.+$' <<< "$details"

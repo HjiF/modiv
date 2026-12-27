@@ -151,5 +151,15 @@ final class Wave4FlagshipsTests: XCTestCase {
         XCTAssertFalse(MediaArchiveBroker.shared.applyTweak(domain: "com.evil.domain", key: "k", value: "v", typeFlag: "-string"))
         XCTAssertTrue(MediaArchiveBroker.containsUnsafeArchivePath(["../etc/passwd"]))
         XCTAssertFalse(MediaArchiveBroker.containsUnsafeArchivePath(["folder/file.txt"]))
+
+        // 9종 시스템 권한 온보딩 계약 검증 (비침습 조회)
+        let perms = PermissionCenter.shared.allStatuses()
+        XCTAssertEqual(perms.count, 9)
+        XCTAssertEqual(perms.filter { $0.kind.isCoreRecommended }.count, 3)
+        for p in perms {
+            XCTAssertFalse(p.titleKo.isEmpty)
+            XCTAssertFalse(p.titleEn.isEmpty)
+            XCTAssertFalse(p.usedByKo.isEmpty)
+        }
     }
 }

@@ -65,6 +65,8 @@ public enum ToolbarTier: Equatable {
     }
     @Published public var language: AppLanguage = .system
     @Published public var savingMemory: Bool = false
+    @Published public var showPermissionOnboarding: Bool = false
+    @Published public var pendingPermissionRestart: Bool = false
     @Published public var activePluginID: String = OfficialCatalog.clipboardID
     @Published public var marketplaceRegistryURL: String = ""
     @Published public var selectedAIProvider: AIProviderKind = .auto
