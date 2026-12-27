@@ -33,9 +33,12 @@ public struct DisplayFlagshipModule: FlagshipStudioModule {
 
     public func activate(host: PluginHost) {
         DisplayDDCAdapter.shared.refreshAVServices()
-        let keyRouting = (try? host.vault.getKV(pluginID: Self.pluginID, key: "keyboard_routing_enabled")) == "true"
+        // 백그라운드에서 외장 모니터 실제 하드웨어 밝기·명암·음량·입력소스를 즉시 읽어 동기화
+        DisplayBroker.shared.probeAllExternalDisplaysAsync(includeFineTuning: false)
+        // 설치 즉시 앱에 안 들어가도 외장 모니터 밝기/볼륨 키 라우팅 자동 활성화 (명시적으로 끈 경우만 제외)
+        let keyRouting = (try? host.vault.getKV(pluginID: Self.pluginID, key: "keyboard_routing_enabled")) != "false"
         let syncB = (try? host.vault.getKV(pluginID: Self.pluginID, key: "sync_brightness")) == "true"
-        let ddcAudio = (try? host.vault.getKV(pluginID: Self.pluginID, key: "route_ddc_audio_keys")) == "true"
+        let ddcAudio = (try? host.vault.getKV(pluginID: Self.pluginID, key: "route_ddc_audio_keys")) != "false"
         if keyRouting {
             DisplayBroker.shared.enableMediaKeyRouting(
                 owner: Self.pluginID,
@@ -59,13 +62,15 @@ public struct DisplayFlagshipModule: FlagshipStudioModule {
 
 private enum DisplayStudioTab: String, CaseIterable, Hashable {
     case controls
+    case colorAndPro
     case resolution
     case virtualAndProfiles
 
     func label(isKo: Bool) -> String {
         switch self {
-        case .controls: return isKo ? "DDC 밝기 · 입력소스" : "DDC & Inputs"
-        case .resolution: return isKo ? "HiDPI · 주사율" : "HiDPI & Hz"
+        case .controls: return isKo ? "DDC 밝기 · 입력" : "DDC & Inputs"
+        case .colorAndPro: return isKo ? "화질 · DDC Pro" : "Color & Pro"
+        case .resolution: return isKo ? "해상도 · 회전" : "Scale & Rotate"
         case .virtualAndProfiles: return isKo ? "가상화면 · 프로필" : "Virtual & Profiles"
         }
     }
@@ -82,10 +87,25 @@ struct DisplayStudioView: View {
     @State private var modes: [DisplayModeOption] = []
     @State private var hiDPIOnlyFilter: Bool = false
 
-    @State private var brightnessValue: Double = 80
+    @State private var brightnessValue: Double = 90
     @State private var contrastValue: Double = 75
     @State private var speakerVolumeValue: Double = 50
+    @State private var isAudioMuted: Bool = false
     @State private var allowUltraLowDimming: Bool = true
+
+    @State private var redGain: Double = 100
+    @State private var greenGain: Double = 100
+    @State private var blueGain: Double = 100
+    @State private var sharpnessValue: Double = 50
+    @State private var sharpnessMax: Int = 100
+    @State private var activeColorPreset: UInt16?
+    @State private var currentSnapshot: DDCHardwareSnapshot?
+    @State private var isProbingHardware: Bool = false
+    @State private var isSyncingFromHardware: Bool = false
+
+    @State private var colorProfiles: [ColorSyncProfileInfo] = []
+    @State private var currentProfileURL: URL?
+    @State private var currentProfileName: String = "Default"
 
     @State private var keyboardRoutingEnabled: Bool = false
     @State private var syncBrightness: Bool = false
@@ -97,6 +117,12 @@ struct DisplayStudioView: View {
     @State private var newProfileName: String = ""
     @State private var virtualDisplays: [VirtualDisplayRecord] = []
     @State private var virtualDisplaySupported: Bool = DisplayBroker.shared.isVirtualDisplaySupported()
+
+    @State private var pendingBrightnessWork: DispatchWorkItem?
+    @State private var pendingContrastWork: DispatchWorkItem?
+    @State private var pendingVolumeWork: DispatchWorkItem?
+    @State private var pendingRGBWork: DispatchWorkItem?
+    @State private var pendingSharpnessWork: DispatchWorkItem?
 
     private var isKo: Bool { appState.lang == .ko }
     private let pluginID = FlagshipCatalog.displayID
@@ -126,15 +152,18 @@ struct DisplayStudioView: View {
                         icon: "display.2",
                         tone: .accent
                     )
-                    Tool("arrow.clockwise", isKo ? "디스플레이 새로고침" : "Refresh Displays", side: 30) {
+                    Tool("arrow.clockwise", isKo ? "하드웨어 DDC 새로고침" : "Refresh & Sync DDC", side: 30) {
                         DisplayDDCAdapter.shared.refreshAVServices()
                         refreshDisplays()
+                        probeAllExternalDisplays(includeFineTuning: true)
                     }
                 }
 
                 switch tab {
                 case .controls:
                     ddcControlsTab
+                case .colorAndPro:
+                    colorAndProTab
                 case .resolution:
                     hiDPIResolutionTab
                 case .virtualAndProfiles:
@@ -145,7 +174,9 @@ struct DisplayStudioView: View {
         }
         .onAppear {
             loadPersistedState()
+            colorProfiles = DisplayBroker.shared.listColorProfiles()
             refreshDisplays()
+            probeAllExternalDisplays(includeFineTuning: true)
             DisplayBroker.shared.startReconfigurationObserver { updated in
                 DispatchQueue.main.async {
                     nodes = updated
@@ -156,6 +187,7 @@ struct DisplayStudioView: View {
                         }
                     }
                     syncSlidersWithSelected()
+                    probeAllExternalDisplays(includeFineTuning: false)
                 }
             }
         }
@@ -169,7 +201,19 @@ struct DisplayStudioView: View {
             icon: "rectangle.3.group",
             tint: FlagshipPalette.cyan,
             padding: 14,
-            radius: 16
+            radius: 16,
+            headerTrailing: {
+                if isProbingHardware {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.small)
+                        Text(isKo ? "실측 DDC 읽는 중" : "Reading DDC")
+                            .font(M.Fonts.caption)
+                            .foregroundStyle(M.sub)
+                    }
+                } else if let sel = selectedNode, sel.hardwareSynced && !sel.isBuiltIn {
+                    StatusPill(label: isKo ? "실측 DDC 동기화됨" : "HW DDC Synced", icon: "checkmark.seal.fill", tone: .ok)
+                }
+            }
         ) {
             if nodes.isEmpty {
                 FlagshipEmptyState(
@@ -189,34 +233,55 @@ struct DisplayStudioView: View {
                                 Button {
                                     selectedDisplayID = node.id
                                     syncSlidersWithSelected()
+                                    if !node.isBuiltIn && node.supportsDDC {
+                                        probeSingleDisplay(node.id, includeFineTuning: true)
+                                    }
                                 } label: {
-                                    VStack(spacing: 4) {
+                                    VStack(spacing: 3) {
                                         HStack(spacing: 4) {
                                             if node.isMain {
-                                                Glyph("star.fill", 10)
+                                                Glyph("star.fill", 9.5)
                                                     .foregroundStyle(isSelected ? Color.white : FlagshipPalette.amber)
                                             }
                                             Text(node.name)
                                                 .font(M.Fonts.small)
                                                 .foregroundStyle(isSelected ? Color.white : M.ink)
                                                 .lineLimit(1)
+                                                .minimumScaleFactor(0.8)
+                                            if node.isProtected {
+                                                Glyph("lock.shield.fill", 9)
+                                                    .foregroundStyle(isSelected ? Color.white.opacity(0.9) : FlagshipPalette.indigo)
+                                            }
                                         }
                                         Text(verbatim: "\(node.width)×\(node.height) · \(Int(node.refreshRate.rounded()))Hz")
                                             .font(M.Fonts.mono(9.5))
                                             .foregroundStyle(isSelected ? Color.white.opacity(0.88) : M.sub)
                                             .lineLimit(1)
-                                        HStack(spacing: 4) {
+                                            .minimumScaleFactor(0.82)
+                                        HStack(spacing: 5) {
                                             Text("\(Int((node.brightness * 100).rounded()))%")
                                                 .font(M.Fonts.mono(9.5))
+                                                .fontWeight(.semibold)
                                                 .foregroundStyle(isSelected ? Color.white : FlagshipPalette.cyan)
                                             if node.isHiDPI {
                                                 Text("HiDPI")
                                                     .font(M.Fonts.caption)
                                                     .foregroundStyle(isSelected ? Color.white.opacity(0.9) : M.ok)
                                             }
+                                            if node.isHDREnabled {
+                                                Text("HDR")
+                                                    .font(M.Fonts.caption)
+                                                    .foregroundStyle(isSelected ? Color.white : FlagshipPalette.amber)
+                                            }
+                                            if node.isMirrored {
+                                                Text(isKo ? "미러" : "Mirror")
+                                                    .font(M.Fonts.caption)
+                                                    .foregroundStyle(isSelected ? Color.white.opacity(0.9) : FlagshipPalette.indigo)
+                                            }
                                         }
                                     }
-                                    .padding(8)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
                                     .frame(width: rect.width, height: rect.height)
                                     .background(
                                         M.shape(12)
@@ -230,14 +295,21 @@ struct DisplayStudioView: View {
                         }
                     }
                 }
-                .frame(height: 156)
+                .frame(height: 184)
 
                 if let sel = selectedNode {
                     HStack(spacing: 8) {
                         StatusPill(label: sel.name, icon: sel.isBuiltIn ? "laptopcomputer" : "display", tone: .accent)
-                        StatusPill(label: methodBadgeLabel(sel.controlMethod), icon: "bolt.horizontal.fill", tone: sel.controlMethod == .ddcHardware || sel.controlMethod == .displayServices ? .ok : .warn)
+                        StatusPill(
+                            label: methodBadgeLabel(sel.controlMethod),
+                            icon: "bolt.horizontal.fill",
+                            tone: sel.controlMethod == .ddcHardware || sel.controlMethod == .displayServices ? .ok : .warn
+                        )
                         if sel.isHiDPI {
                             StatusPill(label: "HiDPI \(sel.pixelWidth)×\(sel.pixelHeight)", tone: .neutral)
+                        }
+                        if sel.rotationDegrees != 0 {
+                            StatusPill(label: "\(sel.rotationDegrees)°", icon: "rotate.right", tone: .neutral)
                         }
                         Spacer()
                         Text(verbatim: "ID \(sel.id)")
@@ -249,11 +321,74 @@ struct DisplayStudioView: View {
         }
     }
 
-    // MARK: - Tab 1: DDC Brightness / Contrast / Volume / Input Source
+    // MARK: - Tab 1: Quick Actions + DDC Brightness / Contrast / Volume / Input Source
 
     private var ddcControlsTab: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let sel = selectedNode {
+                FlagshipSectionCard(
+                    title: isKo ? "\(sel.name) 빠른 제어" : "\(sel.name) Quick Actions",
+                    icon: "bolt.fill",
+                    tint: FlagshipPalette.primary
+                ) {
+                    DisplayQuickActionsBar(
+                        node: sel,
+                        snapshot: currentSnapshot,
+                        isMuted: isAudioMuted,
+                        isProbing: isProbingHardware,
+                        isKo: isKo,
+                        onSetMain: {
+                            let ok = DisplayBroker.shared.setAsMainDisplay(sel.id)
+                            refreshDisplays()
+                            appState.showToast(
+                                ok
+                                    ? (isKo ? "\(sel.name)을(를) 주 디스플레이로 지정했습니다." : "Set \(sel.name) as Main Display.")
+                                    : (isKo ? "주 디스플레이 전환에 실패했습니다." : "Could not set Main Display.")
+                            )
+                        },
+                        onToggleHDR: { enable in
+                            let ok = DisplayBroker.shared.setHDREnabled(enable, for: sel.id)
+                            refreshDisplays()
+                            appState.showToast(
+                                ok
+                                    ? (isKo ? "\(sel.name) HDR \(enable ? "켬" : "끔")" : "\(sel.name) HDR \(enable ? "enabled" : "disabled")")
+                                    : (isKo ? "HDR 모드를 변경할 수 없습니다." : "Could not toggle HDR mode.")
+                            )
+                        },
+                        onToggleMute: { muted in
+                            isAudioMuted = muted
+                            DispatchQueue.global(qos: .userInitiated).async {
+                                _ = DisplayBroker.shared.setAudioMute(muted, for: sel.id)
+                            }
+                            appState.showToast(isKo ? "\(sel.name) 스피커 \(muted ? "음소거" : "음소거 해제")" : "\(sel.name) \(muted ? "Muted" : "Unmuted")")
+                        },
+                        onStandby: {
+                            DispatchQueue.global(qos: .userInitiated).async {
+                                let ok = DisplayBroker.shared.setMonitorStandby(true, for: sel.id)
+                                DispatchQueue.main.async {
+                                    appState.showToast(
+                                        ok
+                                            ? (isKo ? "\(sel.name)에 대기 모드(VCP 0xD6) 신호를 전송했습니다." : "Sent Standby signal (VCP 0xD6) to \(sel.name).")
+                                            : (isKo ? "대기 모드 신호 전송에 실패했습니다." : "Failed sending standby signal.")
+                                    )
+                                }
+                            }
+                        },
+                        onToggleProtection: { enable in
+                            DisplayBroker.shared.setProtectionLock(enable, for: sel.id)
+                            refreshDisplays()
+                            appState.showToast(
+                                enable
+                                    ? (isKo ? "\(sel.name) 설정 보호 잠금 활성화됨 (재연결 시 자동 복원)" : "Settings Protection enabled for \(sel.name).")
+                                    : (isKo ? "\(sel.name) 설정 보호 해제됨" : "Settings Protection disabled for \(sel.name).")
+                            )
+                        },
+                        onResyncHardware: {
+                            probeSingleDisplay(sel.id, includeFineTuning: true)
+                        }
+                    )
+                }
+
                 FlagshipSectionCard(
                     title: isKo ? "\(sel.name) 하드웨어 · 감마 제어" : "\(sel.name) Brightness & DDC Control",
                     icon: "sun.max.fill",
@@ -262,21 +397,24 @@ struct DisplayStudioView: View {
                     FlagshipSliderRow(
                         icon: "sun.max.fill",
                         tint: FlagshipPalette.amber,
-                        title: isKo ? "밝기 (VCP 0x10 / DisplayServices)" : "Brightness (VCP 0x10 / Native)",
+                        title: isKo ? "밝기 (VCP 0x10 · 실측 동기화)" : "Brightness (VCP 0x10 · HW Synced)",
                         valueLabel: "\(Int(brightnessValue.rounded()))%",
                         value: $brightnessValue,
-                        range: (allowUltraLowDimming ? 5 : 10)...100,
+                        range: (allowUltraLowDimming ? 5 : 0)...100,
                         step: 1
                     )
                     .onChange(of: brightnessValue) { _, next in
+                        guard !isSyncingFromHardware else { return }
                         let scalar = Float(next / 100.0)
-                        _ = DisplayBroker.shared.setBrightnessDetailed(scalar, for: sel.id, allowUltraLow: allowUltraLowDimming)
-                        if syncBrightness {
-                            for other in nodes where other.id != sel.id {
-                                _ = DisplayBroker.shared.setBrightnessDetailed(scalar, for: other.id, allowUltraLow: allowUltraLowDimming)
+                        updateLocalBrightness(for: sel.id, level: scalar)
+                        scheduleCoalescedDDCWrite(&pendingBrightnessWork) {
+                            _ = DisplayBroker.shared.setBrightnessDetailed(scalar, for: sel.id, allowUltraLow: allowUltraLowDimming)
+                            if syncBrightness {
+                                for other in nodes where other.id != sel.id {
+                                    _ = DisplayBroker.shared.setBrightnessDetailed(scalar, for: other.id, allowUltraLow: allowUltraLowDimming)
+                                }
                             }
                         }
-                        updateLocalBrightness(for: sel.id, level: scalar)
                     }
 
                     FlagshipToggleRow(
@@ -284,13 +422,12 @@ struct DisplayStudioView: View {
                         tint: FlagshipPalette.indigo,
                         title: isKo ? "야간 초저휘도 소프트웨어 디밍 (5%~12%)" : "Night Ultra-Low Software Dimming (5%~12%)",
                         subtitle: isKo
-                            ? "하드웨어 최저 밝기 이하에서 CGSetDisplayTransferByFormula 감마 디밍을 부드럽게 적용합니다."
-                            : "Extends dimming below hardware minimum via CGSetDisplayTransferByFormula.",
+                            ? "하드웨어 최저 이하에서 부드러운 감마 디밍을 병행합니다."
+                            : "Combines hardware minimum with smooth gamma dimming.",
                         isOn: $allowUltraLowDimming
                     ) { next in
                         try? host.vault.setKV(pluginID: pluginID, key: "allow_ultra_low", value: next ? "true" : "false")
                         if !next && brightnessValue < 12 {
-                            brightnessValue = 15
                             DisplayDDCAdapter.shared.resetSoftwareGamma(for: sel.id)
                         }
                     }
@@ -306,7 +443,11 @@ struct DisplayStudioView: View {
                             step: 1
                         )
                         .onChange(of: contrastValue) { _, next in
-                            _ = DisplayBroker.shared.setContrast(Int(next.rounded()), for: sel.id)
+                            guard !isSyncingFromHardware else { return }
+                            let pct = Int(next.rounded())
+                            scheduleCoalescedDDCWrite(&pendingContrastWork) {
+                                _ = DisplayBroker.shared.setContrast(pct, for: sel.id)
+                            }
                         }
 
                         FlagshipSliderRow(
@@ -319,7 +460,11 @@ struct DisplayStudioView: View {
                             step: 1
                         )
                         .onChange(of: speakerVolumeValue) { _, next in
-                            _ = DisplayBroker.shared.setSpeakerVolume(Int(next.rounded()), for: sel.id)
+                            guard !isSyncingFromHardware else { return }
+                            let pct = Int(next.rounded())
+                            scheduleCoalescedDDCWrite(&pendingVolumeWork) {
+                                _ = DisplayBroker.shared.setSpeakerVolume(pct, for: sel.id)
+                            }
                         }
                     }
 
@@ -327,33 +472,39 @@ struct DisplayStudioView: View {
                         Action("arrow.counterclockwise", isKo ? "감마 초기화" : "Reset Gamma", kind: .soft) {
                             DisplayDDCAdapter.shared.resetSoftwareGamma(for: sel.id)
                             refreshDisplays()
-                            appState.showToast(isKo ? "디스플레이 감마 테이블을 기본값으로 복원했습니다." : "Reset display gamma table.")
+                            appState.showToast(isKo ? "디스플레이 감마 테이블을 복원했습니다." : "Reset display gamma table.")
                         }
                         Spacer()
                         StatusPill(
                             label: sel.supportsDDC
-                                ? (isKo ? "Apple Silicon IOAVService DDC 연결됨" : "IOAVService DDC Ready")
+                                ? (isKo ? "IOAVService DDC 실측 연결됨" : "IOAVService DDC Connected")
                                 : (sel.isBuiltIn ? (isKo ? "내장 DisplayServices 활성" : "Native DisplayServices") : (isKo ? "감마 소프트웨어 폴백" : "Software Gamma Fallback")),
                             tone: sel.supportsDDC || sel.isBuiltIn ? .ok : .warn
                         )
                     }
                 }
 
-                FlagshipSectionCard(
-                    title: isKo ? "원클릭 입력 소스 전환 (DDC VCP 0x60 · KVM 대체)" : "One-Click Input Source Switch (DDC VCP 0x60)",
-                    icon: "cable.connector",
-                    tint: FlagshipPalette.primary
-                ) {
-                    FlowChipLayout(spacing: 8, rowSpacing: 8) {
-                        ForEach(DisplayInputSource.allCases) { source in
-                            let isCurrent = sel.activeInput == source
-                            Action(source.iconSymbol, source.shortLabel, kind: isCurrent ? .primary : .soft) {
-                                let res = DisplayBroker.shared.switchInputSource(source, for: sel.id)
-                                refreshDisplays()
-                                if res.isHardware {
-                                    appState.showToast(isKo ? "\(sel.name) 입력을 \(source.shortLabel)(으)로 전환했습니다." : "Switched \(sel.name) to \(source.shortLabel).")
-                                } else {
-                                    appState.showToast(isKo ? "\(source.shortLabel) 명령 전송됨 (모니터 DDC 미지원 시 무시될 수 있음)" : "Sent \(source.shortLabel) VCP 0x60 (monitor DDC required).")
+                if !sel.isBuiltIn {
+                    FlagshipSectionCard(
+                        title: isKo ? "원클릭 입력 소스 전환 (DDC VCP 0x60 · KVM 대체)" : "One-Click Input Source Switch (DDC VCP 0x60)",
+                        icon: "cable.connector",
+                        tint: FlagshipPalette.primary
+                    ) {
+                        FlowChipLayout(spacing: 8, rowSpacing: 8) {
+                            ForEach(DisplayInputSource.allCases) { source in
+                                let isCurrent = sel.activeInput == source
+                                Action(source.iconSymbol, source.shortLabel, kind: isCurrent ? .primary : .soft) {
+                                    DispatchQueue.global(qos: .userInitiated).async {
+                                        let res = DisplayBroker.shared.switchInputSource(source, for: sel.id)
+                                        DispatchQueue.main.async {
+                                            refreshDisplays()
+                                            appState.showToast(
+                                                res.isHardware
+                                                    ? (isKo ? "\(sel.name) 입력을 \(source.shortLabel)(으)로 전환했습니다." : "Switched \(sel.name) to \(source.shortLabel).")
+                                                    : (isKo ? "\(source.shortLabel) 명령 전송됨" : "Sent \(source.shortLabel) VCP 0x60.")
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -363,7 +514,93 @@ struct DisplayStudioView: View {
         }
     }
 
-    // MARK: - Tab 2: HiDPI & Refresh Rate Matrix
+    // MARK: - Tab 2: Color, ICC Profiles, Factory Reset & VCP Pro Console
+
+    @ViewBuilder
+    private var colorAndProTab: some View {
+        if let sel = selectedNode {
+            DisplayColorAndDDCProTab(
+                selected: sel,
+                snapshot: currentSnapshot,
+                isKo: isKo,
+                redGain: $redGain,
+                greenGain: $greenGain,
+                blueGain: $blueGain,
+                sharpnessValue: $sharpnessValue,
+                sharpnessMax: $sharpnessMax,
+                activeColorPreset: $activeColorPreset,
+                colorProfiles: colorProfiles,
+                currentProfileURL: currentProfileURL,
+                currentProfileName: currentProfileName,
+                onRGBChange: {
+                    guard !isSyncingFromHardware else { return }
+                    let r = Int(redGain.rounded())
+                    let g = Int(greenGain.rounded())
+                    let b = Int(blueGain.rounded())
+                    scheduleCoalescedDDCWrite(&pendingRGBWork) {
+                        _ = DisplayBroker.shared.setRGBGain(r: r, g: g, b: b, for: sel.id)
+                    }
+                },
+                onSharpnessChange: { val in
+                    guard !isSyncingFromHardware else { return }
+                    scheduleCoalescedDDCWrite(&pendingSharpnessWork) {
+                        _ = DisplayBroker.shared.setSharpness(val, for: sel.id)
+                    }
+                },
+                onSelectColorPreset: { preset in
+                    activeColorPreset = preset.rawValue
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let ok = DisplayBroker.shared.setColorPreset(preset, for: sel.id)
+                        DispatchQueue.main.async {
+                            appState.showToast(
+                                ok
+                                    ? (isKo ? "색온도를 \(preset.label)(으)로 전환했습니다." : "Switched color preset to \(preset.label).")
+                                    : (isKo ? "이 모니터에서 \(preset.label) 프리셋이 적용되지 않았습니다." : "Preset \(preset.label) not accepted.")
+                            )
+                        }
+                    }
+                },
+                onSelectColorProfile: { url in
+                    let ok = DisplayBroker.shared.applyColorProfile(url: url, for: sel.id)
+                    currentProfileURL = DisplayBroker.shared.currentColorProfileURL(for: sel.id)
+                    currentProfileName = DisplayBroker.shared.currentColorProfileName(for: sel.id)
+                    appState.showToast(
+                        ok
+                            ? (isKo ? "색 프로필 '\(currentProfileName)' 적용됨" : "Applied color profile '\(currentProfileName)'.")
+                            : (isKo ? "색 프로필 적용에 실패했습니다." : "Could not apply color profile.")
+                    )
+                },
+                onFactoryReset: { kind in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let ok = DisplayBroker.shared.factoryReset(kind: kind, for: sel.id)
+                        if ok {
+                            usleep(600_000)
+                        }
+                        DispatchQueue.main.async {
+                            appState.showToast(
+                                ok
+                                    ? (isKo ? "\(sel.name): \(kind.labelKo) 완료 — 실측값을 다시 읽습니다." : "\(sel.name): \(kind.labelEn) sent — re-syncing.")
+                                    : (isKo ? "초기화 명령 전송에 실패했습니다." : "Failed sending reset command.")
+                            )
+                            if ok {
+                                probeSingleDisplay(sel.id, includeFineTuning: true)
+                            }
+                        }
+                    }
+                },
+                onResetGamma: {
+                    DisplayDDCAdapter.shared.resetSoftwareGamma(for: sel.id)
+                    refreshDisplays()
+                    appState.showToast(isKo ? "macOS 감마 테이블을 초기화했습니다." : "Reset macOS gamma table.")
+                },
+                onToast: { msg in
+                    appState.showToast(msg)
+                }
+            )
+        }
+    }
+
+    // MARK: - Tab 3: Rotation, Mirroring & HiDPI / Refresh Rate Matrix
 
     private var hiDPIResolutionTab: some View {
         let filteredModes = hiDPIOnlyFilter ? modes.filter(\.isHiDPI) : modes
@@ -371,82 +608,110 @@ struct DisplayStudioView: View {
             ? [GridItem(.flexible(minimum: 0), spacing: 8), GridItem(.flexible(minimum: 0), spacing: 8)]
             : Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 3)
 
-        return FlagshipSectionCard(
-            title: isKo ? "HiDPI 스케일링 · 주사율 매트릭스" : "HiDPI Scaling & Refresh Rate Matrix",
-            icon: "sparkles.tv",
-            tint: FlagshipPalette.cyan,
-            headerTrailing: {
-                Button {
-                    hiDPIOnlyFilter.toggle()
-                } label: {
-                    StatusPill(
-                        label: hiDPIOnlyFilter ? (isKo ? "HiDPI만 표시" : "HiDPI Only") : (isKo ? "전체 모드 (\(modes.count))" : "All (\(modes.count))"),
-                        tone: hiDPIOnlyFilter ? .accent : .neutral
-                    )
-                }
-                .buttonStyle(.plain)
+        return VStack(alignment: .leading, spacing: 12) {
+            if let sel = selectedNode {
+                DisplayRotationAndMirrorSection(
+                    selected: sel,
+                    allNodes: nodes,
+                    isKo: isKo,
+                    onRotate: { deg in
+                        let ok = DisplayBroker.shared.setRotation(deg, for: sel.id)
+                        refreshDisplays()
+                        appState.showToast(
+                            ok
+                                ? (isKo ? "\(sel.name) 화면을 \(deg)°로 회전했습니다." : "Rotated \(sel.name) to \(deg)°.")
+                                : (isKo ? "이 디스플레이는 \(deg)° 회전을 지원하지 않습니다." : "Rotation to \(deg)° unsupported.")
+                        )
+                    },
+                    onSetMirror: { masterID in
+                        let ok = DisplayBroker.shared.setMirroring(displayID: sel.id, masterID: masterID)
+                        refreshDisplays()
+                        appState.showToast(
+                            ok
+                                ? (masterID == nil ? (isKo ? "확장 디스플레이 모드로 전환됨" : "Switched to Extended mode.") : (isKo ? "디스플레이 미러링 활성화됨" : "Mirroring enabled."))
+                                : (isKo ? "미러링 구성 변경에 실패했습니다." : "Could not change mirroring.")
+                        )
+                    }
+                )
             }
-        ) {
-            if filteredModes.isEmpty {
-                Text(isKo ? "선택한 디스플레이의 해상도 모드를 불러올 수 없습니다." : "No display modes available.")
-                    .font(M.Fonts.label)
-                    .foregroundStyle(M.sub)
-            } else {
-                LazyVGrid(columns: cols, spacing: 8) {
-                    ForEach(filteredModes.prefix(24)) { mode in
-                        Button {
-                            guard let sel = selectedNode else { return }
-                            let ok = DisplayBroker.shared.applyMode(
-                                width: mode.width,
-                                height: mode.height,
-                                isHiDPI: mode.isHiDPI,
-                                refreshRate: mode.refreshRate,
-                                for: sel.id
-                            )
-                            refreshDisplays()
-                            appState.showToast(
-                                ok
-                                    ? (isKo ? "해상도 \(mode.label) 적용됨" : "Applied \(mode.label)")
-                                    : (isKo ? "해당 해상도 모드를 적용할 수 없습니다." : "Could not apply display mode.")
-                            )
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(verbatim: "\(mode.width)×\(mode.height)")
-                                        .font(M.Fonts.title.monospacedDigit())
-                                        .foregroundStyle(mode.isCurrent ? .white : M.ink)
-                                    Spacer()
-                                    if mode.isHiDPI {
-                                        Text("HiDPI")
-                                            .font(M.Fonts.caption)
-                                            .foregroundStyle(mode.isCurrent ? .white : M.ok)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(mode.isCurrent ? Color.white.opacity(0.20) : M.ok.opacity(0.14), in: Capsule())
+
+            FlagshipSectionCard(
+                title: isKo ? "HiDPI 스케일링 · 주사율 매트릭스" : "HiDPI Scaling & Refresh Rate Matrix",
+                icon: "sparkles.tv",
+                tint: FlagshipPalette.cyan,
+                headerTrailing: {
+                    Button {
+                        hiDPIOnlyFilter.toggle()
+                    } label: {
+                        StatusPill(
+                            label: hiDPIOnlyFilter ? (isKo ? "HiDPI만 표시" : "HiDPI Only") : (isKo ? "전체 모드 (\(modes.count))" : "All (\(modes.count))"),
+                            tone: hiDPIOnlyFilter ? .accent : .neutral
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            ) {
+                if filteredModes.isEmpty {
+                    Text(isKo ? "선택한 디스플레이의 해상도 모드를 불러올 수 없습니다." : "No display modes available.")
+                        .font(M.Fonts.label)
+                        .foregroundStyle(M.sub)
+                } else {
+                    LazyVGrid(columns: cols, spacing: 8) {
+                        ForEach(filteredModes.prefix(24)) { mode in
+                            Button {
+                                guard let sel = selectedNode else { return }
+                                let ok = DisplayBroker.shared.applyMode(
+                                    width: mode.width,
+                                    height: mode.height,
+                                    isHiDPI: mode.isHiDPI,
+                                    refreshRate: mode.refreshRate,
+                                    for: sel.id
+                                )
+                                refreshDisplays()
+                                appState.showToast(
+                                    ok
+                                        ? (isKo ? "해상도 \(mode.label) 적용됨" : "Applied \(mode.label)")
+                                        : (isKo ? "해당 해상도 모드를 적용할 수 없습니다." : "Could not apply display mode.")
+                                )
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(verbatim: "\(mode.width)×\(mode.height)")
+                                            .font(M.Fonts.title.monospacedDigit())
+                                            .foregroundStyle(mode.isCurrent ? .white : M.ink)
+                                        Spacer()
+                                        if mode.isHiDPI {
+                                            Text("HiDPI")
+                                                .font(M.Fonts.caption)
+                                                .foregroundStyle(mode.isCurrent ? .white : M.ok)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(mode.isCurrent ? Color.white.opacity(0.20) : M.ok.opacity(0.14), in: Capsule())
+                                        }
+                                    }
+                                    HStack {
+                                        Text(verbatim: "\(Int(mode.refreshRate.rounded())) Hz")
+                                            .font(M.Fonts.metric)
+                                            .foregroundStyle(mode.isCurrent ? .white.opacity(0.88) : M.sub)
+                                        Spacer()
+                                        Text(verbatim: "\(mode.pixelWidth)×\(mode.pixelHeight)")
+                                            .font(M.Fonts.mono(10))
+                                            .foregroundStyle(mode.isCurrent ? .white.opacity(0.76) : M.quiet)
                                     }
                                 }
-                                HStack {
-                                    Text(verbatim: "\(Int(mode.refreshRate.rounded())) Hz")
-                                        .font(M.Fonts.metric)
-                                        .foregroundStyle(mode.isCurrent ? .white.opacity(0.88) : M.sub)
-                                    Spacer()
-                                    Text(verbatim: "\(mode.pixelWidth)×\(mode.pixelHeight)")
-                                        .font(M.Fonts.mono(10))
-                                        .foregroundStyle(mode.isCurrent ? .white.opacity(0.76) : M.quiet)
-                                }
+                                .padding(11)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(mode.isCurrent ? M.primaryFill : M.over, in: M.shape(12))
                             }
-                            .padding(11)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(mode.isCurrent ? M.primaryFill : M.over, in: M.shape(12))
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
         }
     }
 
-    // MARK: - Tab 3: Virtual Display, Keyboard Routing & Environment Profiles
+    // MARK: - Tab 4: Virtual Display, Keyboard Routing & Environment Profiles
 
     private var virtualAndProfilesTab: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -458,8 +723,8 @@ struct DisplayStudioView: View {
                 FlagshipToggleRow(
                     icon: "sun.max.circle",
                     tint: FlagshipPalette.amber,
-                    title: isKo ? "F1/F2 밝기 키를 커서 위치 모니터로 자동 라우팅" : "Route F1/F2 Brightness Keys to Cursor Display",
-                    subtitle: isKo ? "단일 GlobalEventTapHub를 공유해 외장 모니터 밝기를 맥북 키보드로 제어합니다." : "Shares GlobalEventTapHub to control external monitors with Apple brightness keys.",
+                    title: isKo ? "F1/F2 밝기 키 커서 모니터 자동 라우팅" : "Route F1/F2 Brightness Keys to Cursor Display",
+                    subtitle: isKo ? "외장 모니터 밝기를 맥북 키보드로 직접 제어합니다." : "Controls external monitors with Apple brightness keys.",
                     isOn: $keyboardRoutingEnabled
                 ) { next in
                     try? host.vault.setKV(pluginID: pluginID, key: "keyboard_routing_enabled", value: next ? "true" : "false")
@@ -478,7 +743,7 @@ struct DisplayStudioView: View {
                     icon: "rectangle.2.swap",
                     tint: FlagshipPalette.cyan,
                     title: isKo ? "모든 디스플레이 밝기 동시 동기화" : "Sync Brightness Across All Displays",
-                    subtitle: isKo ? "슬라이더 및 F1/F2 키 조작 시 연결된 전체 모니터 밝기를 함께 맞춥니다." : "Keep internal and external display brightness levels synchronized.",
+                    subtitle: isKo ? "연결된 전체 모니터 밝기를 함께 맞춥니다." : "Keep all display brightness levels synchronized.",
                     isOn: $syncBrightness
                 ) { next in
                     try? host.vault.setKV(pluginID: pluginID, key: "sync_brightness", value: next ? "true" : "false")
@@ -488,8 +753,8 @@ struct DisplayStudioView: View {
                 FlagshipToggleRow(
                     icon: "speaker.wave.2",
                     tint: FlagshipPalette.indigo,
-                    title: isKo ? "F10~F12 음량 키 DDC 외장 모니터 스피커 라우팅" : "Route F10-F12 Volume Keys to External DDC Monitor",
-                    subtitle: isKo ? "커서가 DDC 지원 외장 모니터 위에 있을 때 모니터 내장 스피커 음량을 조절합니다." : "Adjusts external display speaker volume when cursor is on a DDC monitor.",
+                    title: isKo ? "F10~F12 음량 키 DDC 스피커 라우팅" : "Route F10-F12 Volume Keys to External DDC",
+                    subtitle: isKo ? "커서가 외장 모니터에 있을 때 내장 스피커 음량을 조절합니다." : "Adjusts external display speaker volume under cursor.",
                     isOn: $routeDDCAudioKeys
                 ) { next in
                     try? host.vault.setKV(pluginID: pluginID, key: "route_ddc_audio_keys", value: next ? "true" : "false")
@@ -502,7 +767,7 @@ struct DisplayStudioView: View {
                 icon: "macwindow.badge.plus",
                 tint: FlagshipPalette.indigo
             ) {
-                HStack(spacing: 8) {
+                FlowChipLayout(spacing: 8, rowSpacing: 8) {
                     ForEach(VirtualDisplayPreset.allCases) { preset in
                         Action("plus.rectangle.on.rectangle", isKo ? preset.labelKo : preset.labelEn, kind: .soft) {
                             let res = DisplayBroker.shared.createVirtualDisplay(preset: preset)
@@ -515,7 +780,7 @@ struct DisplayStudioView: View {
 
                 if !virtualDisplaySupported {
                     StatusPill(
-                        label: isKo ? "이 macOS 빌드에서는 CGVirtualDisplay 런타임이 제한되어 안전 폴백 상태입니다." : "CGVirtualDisplay unavailable on this macOS build (safe fallback).",
+                        label: isKo ? "CGVirtualDisplay 런타임 제한 환경 (안전 폴백)" : "CGVirtualDisplay unavailable (safe fallback).",
                         icon: "info.circle",
                         tone: .warn
                     )
@@ -541,7 +806,7 @@ struct DisplayStudioView: View {
             }
 
             FlagshipSectionCard(
-                title: isKo ? "환경 프로필 (사무실 · 집 · 카페 자동 복원)" : "Environment Profiles (Auto-Restore on Topology Change)",
+                title: isKo ? "환경 프로필 (자동 복원)" : "Environment Profiles (Auto-Restore)",
                 icon: "square.stack.3d.up.fill",
                 tint: FlagshipPalette.secondary
             ) {
@@ -554,22 +819,22 @@ struct DisplayStudioView: View {
                         profiles.insert(captured, at: 0)
                         newProfileName = ""
                         persistProfiles()
-                        appState.showToast(isKo ? "프로필 '\(finalName)'을 볼트에 저장했습니다." : "Saved profile '\(finalName)'.")
+                        appState.showToast(isKo ? "프로필 '\(finalName)' 저장됨" : "Saved profile '\(finalName)'.")
                     }
                 }
 
                 FlagshipToggleRow(
                     icon: "arrow.triangle.2.circlepath",
                     tint: FlagshipPalette.secondary,
-                    title: isKo ? "모니터 연결 변경 시 일치 프로필 자동 복원" : "Auto-Restore Matching Profile on Reconfiguration",
-                    subtitle: isKo ? "CGDisplayRegisterReconfigurationCallback으로 토폴로지 변경을 즉시 감지합니다." : "Detects monitor plug/unplug events automatically.",
+                    title: isKo ? "모니터 변경 시 프로필 자동 복원" : "Auto-Restore Profile on Reconnect",
+                    subtitle: isKo ? "연결 토폴로지 변경을 감지해 밝기·해상도·입력을 자동 복원합니다." : "Restores brightness, HiDPI mode, and input automatically.",
                     isOn: $autoRestoreProfile
                 ) { next in
                     try? host.vault.setKV(pluginID: pluginID, key: "auto_restore_profile", value: next ? "true" : "false")
                 }
 
                 if profiles.isEmpty {
-                    Text(isKo ? "현재 멀티모니터 밝기·해상도·입력소스 구성을 환경 프로필로 저장해 두십시오." : "Save your current monitor brightness, HiDPI mode, and input setup as a reusable profile.")
+                    Text(isKo ? "현재 멀티모니터 구성을 프로필로 저장해 두십시오." : "Save your current monitor setup as a reusable profile.")
                         .font(M.Fonts.label)
                         .foregroundStyle(M.sub)
                 } else {
@@ -602,7 +867,34 @@ struct DisplayStudioView: View {
         }
     }
 
-    // MARK: - Helpers
+    // MARK: - Hardware Sync & Helpers
+
+    private func probeAllExternalDisplays(includeFineTuning: Bool) {
+        isProbingHardware = true
+        DisplayBroker.shared.probeAllExternalDisplaysAsync(includeFineTuning: includeFineTuning) { _ in
+            DispatchQueue.main.async {
+                isProbingHardware = false
+                refreshDisplays()
+            }
+        }
+    }
+
+    private func probeSingleDisplay(_ displayID: CGDirectDisplayID, includeFineTuning: Bool) {
+        isProbingHardware = true
+        DisplayBroker.shared.probeHardwareStateAsync(for: displayID, includeFineTuning: includeFineTuning) { _ in
+            DispatchQueue.main.async {
+                isProbingHardware = false
+                refreshDisplays()
+            }
+        }
+    }
+
+    private func scheduleCoalescedDDCWrite(_ workSlot: inout DispatchWorkItem?, delay: TimeInterval = 0.055, action: @escaping @Sendable () -> Void) {
+        workSlot?.cancel()
+        let item = DispatchWorkItem(block: action)
+        workSlot = item
+        DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + delay, execute: item)
+    }
 
     private func refreshDisplays() {
         nodes = DisplayBroker.shared.topologySnapshot()
@@ -615,10 +907,30 @@ struct DisplayStudioView: View {
 
     private func syncSlidersWithSelected() {
         guard let sel = selectedNode else { return }
+        isSyncingFromHardware = true
         brightnessValue = Double((sel.brightness * 100.0).rounded())
         contrastValue = Double(sel.contrast)
         speakerVolumeValue = Double(sel.speakerVolume)
+        isAudioMuted = DisplayBroker.shared.isAudioMuted(for: sel.id)
+
+        let rgb = DisplayBroker.shared.rgbGain(for: sel.id)
+        redGain = Double(rgb.r)
+        greenGain = Double(rgb.g)
+        blueGain = Double(rgb.b)
+
+        let sharp = DisplayBroker.shared.sharpness(for: sel.id)
+        sharpnessMax = sharp.maximum
+        sharpnessValue = Double(sharp.current)
+        activeColorPreset = DisplayBroker.shared.colorPreset(for: sel.id)
+        currentSnapshot = DisplayBroker.shared.hardwareSnapshot(for: sel.id)
+
+        currentProfileURL = DisplayBroker.shared.currentColorProfileURL(for: sel.id)
+        currentProfileName = DisplayBroker.shared.currentColorProfileName(for: sel.id)
         modes = DisplayBroker.shared.detailedModes(for: sel.id)
+
+        DispatchQueue.main.async {
+            isSyncingFromHardware = false
+        }
     }
 
     private func updateLocalBrightness(for id: CGDirectDisplayID, level: Float) {
@@ -631,7 +943,11 @@ struct DisplayStudioView: View {
                 refreshRate: cur.refreshRate, brightness: level, contrast: cur.contrast,
                 speakerVolume: cur.speakerVolume, supportsDDC: cur.supportsDDC,
                 controlMethod: DisplayDDCAdapter.shared.controlMethod(for: id),
-                activeInput: cur.activeInput, isVirtual: cur.isVirtual
+                activeInput: cur.activeInput, isVirtual: cur.isVirtual,
+                rotationDegrees: cur.rotationDegrees, isMirrored: cur.isMirrored,
+                mirrorMasterID: cur.mirrorMasterID, supportsHDR: cur.supportsHDR,
+                isHDREnabled: cur.isHDREnabled, hardwareSynced: cur.hardwareSynced,
+                isProtected: cur.isProtected
             )
         }
     }
@@ -655,23 +971,47 @@ struct DisplayStudioView: View {
         let totalW = max(1, maxX - minX)
         let totalH = max(1, maxY - minY)
 
-        let pad: CGFloat = 14
-        let availW = max(80, size.width - pad * 2)
-        let availH = max(60, size.height - pad * 2)
+        let pad: CGFloat = 12
+        let availW = max(140, size.width - pad * 2)
+        let availH = max(84, size.height - pad * 2)
         let scale = min(availW / totalW, availH / totalH)
         let usedW = totalW * scale
         let usedH = totalH * scale
         let offsetX = (size.width - usedW) / 2
         let offsetY = (size.height - usedH) / 2
 
+        let minCardW: CGFloat = 148
+        let minCardH: CGFloat = 72
         var map: [UInt32: CGRect] = [:]
         for node in list {
             let r = node.frame
-            let x = offsetX + (r.minX - minX) * scale
-            let y = offsetY + (r.minY - minY) * scale
-            let w = max(92, r.width * scale - 6)
-            let h = max(68, r.height * scale - 6)
-            map[node.id] = CGRect(x: x + 3, y: y + 3, width: w, height: h)
+            let rawW = max(minCardW, r.width * scale - 6)
+            let rawH = max(minCardH, r.height * scale - 6)
+            let centerX = offsetX + (r.midX - minX) * scale
+            let centerY = offsetY + (r.midY - minY) * scale
+            let x = min(max(pad, centerX - rawW / 2), max(pad, size.width - pad - rawW))
+            let y = min(max(pad, centerY - rawH / 2), max(pad, size.height - pad - rawH))
+            map[node.id] = CGRect(x: x, y: y, width: rawW, height: rawH)
+        }
+
+        // 세로 배치(상·하) 듀얼 모니터에서 최소 카드 높이 확장으로 겹칠 경우 깔끔하게 수직 분리
+        let ordered = list.sorted { $0.originY < $1.originY }
+        for i in 1..<ordered.count {
+            let prevID = ordered[i - 1].id
+            let curID = ordered[i].id
+            if let prevR = map[prevID], var curR = map[curID], prevR.intersects(curR) {
+                let overlapY = prevR.maxY + 8 - curR.minY
+                if overlapY > 0 && curR.maxY + overlapY <= size.height - 6 {
+                    curR.origin.y += overlapY
+                    map[curID] = curR
+                } else if overlapY > 0 {
+                    var shiftedPrev = prevR
+                    shiftedPrev.origin.y = max(6, prevR.origin.y - overlapY / 2)
+                    curR.origin.y = shiftedPrev.maxY + 8
+                    map[prevID] = shiftedPrev
+                    map[curID] = curR
+                }
+            }
         }
         return map
     }
@@ -683,9 +1023,9 @@ struct DisplayStudioView: View {
     }
 
     private func loadPersistedState() {
-        keyboardRoutingEnabled = (try? host.vault.getKV(pluginID: pluginID, key: "keyboard_routing_enabled")) == "true"
+        keyboardRoutingEnabled = (try? host.vault.getKV(pluginID: pluginID, key: "keyboard_routing_enabled")) != "false"
         syncBrightness = (try? host.vault.getKV(pluginID: pluginID, key: "sync_brightness")) == "true"
-        routeDDCAudioKeys = (try? host.vault.getKV(pluginID: pluginID, key: "route_ddc_audio_keys")) == "true"
+        routeDDCAudioKeys = (try? host.vault.getKV(pluginID: pluginID, key: "route_ddc_audio_keys")) != "false"
         if let auto = try? host.vault.getKV(pluginID: pluginID, key: "auto_restore_profile") {
             autoRestoreProfile = auto != "false"
         }
@@ -706,6 +1046,7 @@ struct DisplayPopoverCompactView: View {
     @ObservedObject var appState: ModivAppState
     @State private var nodes: [DisplayTopologyNode] = DisplayBroker.shared.topologySnapshot()
     @State private var routingOn: Bool = DisplayBroker.shared.isMediaKeyRoutingEnabled
+    @State private var isProbing: Bool = false
 
     private var isKo: Bool { appState.lang == .ko }
 
@@ -720,13 +1061,13 @@ struct DisplayPopoverCompactView: View {
                     Text(isKo ? "디스플레이 DDC" : "Display DDC")
                         .font(M.Fonts.title)
                         .foregroundStyle(M.ink)
-                    Text(isKo ? "\(nodes.count)대 연결됨" : "\(nodes.count) active")
+                    Text(isProbing ? (isKo ? "실측 동기화 중..." : "Syncing DDC...") : (isKo ? "\(nodes.count)대 연결됨" : "\(nodes.count) active"))
                         .font(M.Fonts.metric)
                         .foregroundStyle(M.sub)
                 }
                 Spacer()
-                Tool("arrow.clockwise", isKo ? "새로고침" : "Refresh", side: 26) {
-                    nodes = DisplayBroker.shared.topologySnapshot()
+                Tool("arrow.clockwise", isKo ? "실측 DDC 새로고침" : "Sync Hardware DDC", side: 26) {
+                    resyncPopover()
                 }
             }
 
@@ -734,7 +1075,10 @@ struct DisplayPopoverCompactView: View {
                 VStack(spacing: 9) {
                     ForEach(nodes) { node in
                         VStack(alignment: .leading, spacing: 7) {
-                            HStack {
+                            HStack(spacing: 6) {
+                                if node.isMain {
+                                    Glyph("star.fill", 10).foregroundStyle(FlagshipPalette.amber)
+                                }
                                 Text(node.name)
                                     .font(M.Fonts.label)
                                     .fontWeight(.semibold)
@@ -751,20 +1095,76 @@ struct DisplayPopoverCompactView: View {
                                     set: { val in
                                         let rounded = val.rounded()
                                         let scalar = Float(rounded / 100.0)
-                                        _ = DisplayBroker.shared.setBrightnessDetailed(scalar, for: node.id, allowUltraLow: true)
-                                        nodes = DisplayBroker.shared.topologySnapshot()
+                                        DispatchQueue.global(qos: .userInteractive).async {
+                                            _ = DisplayBroker.shared.setBrightnessDetailed(scalar, for: node.id, allowUltraLow: true)
+                                        }
+                                        if let idx = nodes.firstIndex(where: { $0.id == node.id }) {
+                                            let cur = nodes[idx]
+                                            nodes[idx] = DisplayTopologyNode(
+                                                id: cur.id, name: cur.name, originX: cur.originX, originY: cur.originY,
+                                                width: cur.width, height: cur.height, pixelWidth: cur.pixelWidth, pixelHeight: cur.pixelHeight,
+                                                isHiDPI: cur.isHiDPI, isBuiltIn: cur.isBuiltIn, isMain: cur.isMain,
+                                                refreshRate: cur.refreshRate, brightness: scalar, contrast: cur.contrast,
+                                                speakerVolume: cur.speakerVolume, supportsDDC: cur.supportsDDC,
+                                                controlMethod: cur.controlMethod, activeInput: cur.activeInput,
+                                                isVirtual: cur.isVirtual, rotationDegrees: cur.rotationDegrees,
+                                                isMirrored: cur.isMirrored, mirrorMasterID: cur.mirrorMasterID,
+                                                supportsHDR: cur.supportsHDR, isHDREnabled: cur.isHDREnabled,
+                                                hardwareSynced: cur.hardwareSynced, isProtected: cur.isProtected
+                                            )
+                                        }
                                     }
                                 ),
                                 in: 5...100
                             )
                             .tint(FlagshipPalette.cyan)
 
-                            if !node.isBuiltIn {
+                            if !node.isBuiltIn && node.supportsDDC {
+                                HStack(spacing: 6) {
+                                    Glyph("speaker.wave.2.fill", 11).foregroundStyle(M.sub)
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(node.speakerVolume) },
+                                            set: { val in
+                                                let vol = Int(val.rounded())
+                                                DispatchQueue.global(qos: .userInteractive).async {
+                                                    _ = DisplayBroker.shared.setSpeakerVolume(vol, for: node.id)
+                                                }
+                                                if let idx = nodes.firstIndex(where: { $0.id == node.id }) {
+                                                    let cur = nodes[idx]
+                                                    nodes[idx] = DisplayTopologyNode(
+                                                        id: cur.id, name: cur.name, originX: cur.originX, originY: cur.originY,
+                                                        width: cur.width, height: cur.height, pixelWidth: cur.pixelWidth, pixelHeight: cur.pixelHeight,
+                                                        isHiDPI: cur.isHiDPI, isBuiltIn: cur.isBuiltIn, isMain: cur.isMain,
+                                                        refreshRate: cur.refreshRate, brightness: cur.brightness, contrast: cur.contrast,
+                                                        speakerVolume: vol, supportsDDC: cur.supportsDDC,
+                                                        controlMethod: cur.controlMethod, activeInput: cur.activeInput,
+                                                        isVirtual: cur.isVirtual, rotationDegrees: cur.rotationDegrees,
+                                                        isMirrored: cur.isMirrored, mirrorMasterID: cur.mirrorMasterID,
+                                                        supportsHDR: cur.supportsHDR, isHDREnabled: cur.isHDREnabled,
+                                                        hardwareSynced: cur.hardwareSynced, isProtected: cur.isProtected
+                                                    )
+                                                }
+                                            }
+                                        ),
+                                        in: 0...100
+                                    )
+                                    .tint(FlagshipPalette.primary)
+                                    Text("\(node.speakerVolume)%")
+                                        .font(M.Fonts.mono(10))
+                                        .foregroundStyle(M.sub)
+                                        .frame(width: 34, alignment: .trailing)
+                                }
+
                                 HStack(spacing: 5) {
-                                    ForEach([DisplayInputSource.usbC, .displayPort1, .hdmi1], id: \.self) { src in
+                                    ForEach([DisplayInputSource.usbC, .usbCAlt, .displayPort1, .hdmi1], id: \.self) { src in
                                         Action("", src.shortLabel, kind: node.activeInput == src ? .selected : .soft) {
-                                            _ = DisplayBroker.shared.switchInputSource(src, for: node.id)
-                                            nodes = DisplayBroker.shared.topologySnapshot()
+                                            DispatchQueue.global(qos: .userInitiated).async {
+                                                _ = DisplayBroker.shared.switchInputSource(src, for: node.id)
+                                                DispatchQueue.main.async {
+                                                    nodes = DisplayBroker.shared.topologySnapshot()
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -796,6 +1196,17 @@ struct DisplayPopoverCompactView: View {
         .onAppear {
             nodes = DisplayBroker.shared.topologySnapshot()
             routingOn = DisplayBroker.shared.isMediaKeyRoutingEnabled
+            resyncPopover()
+        }
+    }
+
+    private func resyncPopover() {
+        isProbing = true
+        DisplayBroker.shared.probeAllExternalDisplaysAsync(includeFineTuning: false) { _ in
+            DispatchQueue.main.async {
+                isProbing = false
+                nodes = DisplayBroker.shared.topologySnapshot()
+            }
         }
     }
 }

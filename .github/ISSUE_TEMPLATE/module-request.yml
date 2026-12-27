@@ -1,0 +1,39 @@
+name: New Store Module Request (스토어 신규 모듈 신청)
+description: Request a new native macOS utility module for the official Modiv Store (공식 스토어 신규 모듈 신청)
+title: "[Module Request] "
+labels: ["new-module-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Upvotes (thumbs-up reactions) on module requests directly prioritize what we build next for the official Modiv Store.
+        신청하신 신규 모듈은 검토 및 네이티브 개발을 거쳐 공식 스토어에 무료로 배포됩니다.
+  - type: input
+    id: target_apps
+    attributes:
+      label: Reference macOS App(s) to Replace (대체하려는 기존 유료·무료 맥 앱)
+      placeholder: "e.g. CleanShot X, Hazel, Bartender, Little Snitch..."
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (실행 환경)
+      placeholder: "Modiv v1.0.0 · macOS · Apple Silicon"
+  - type: textarea
+    id: core_features
+    attributes:
+      label: Essential Features (핵심 기능 목록)
+      description: List the must-have features that make this module truly replace standalone apps.
+    validations:
+      required: true
+  - type: textarea
+    id: why_native
+    attributes:
+      label: Why it fits Modiv (모디브에 들어오면 좋은 이유)
+      description: Explain how it benefits from Modiv's zero-daemon, 0-byte uninstall, and unified native hub.
+  - type: markdown
+    attributes:
+      value: |
+        Tip: Starring the [ezBuilder/modiv](https://github.com/ezBuilder/modiv) repository helps keep Modiv 100% free and speeds up new official store modules.
+        참고: 저장소 우측 상단의 Star를 눌러 주시면 무료 오픈소스 모듈 개발을 계속하는 데 큰 힘이 됩니다.

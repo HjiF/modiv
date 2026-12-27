@@ -48,6 +48,9 @@ public final class VaultStorage: @unchecked Sendable {
     private let lock = NSLock()
     private var db: OpaquePointer?
 
+    /// KV가 기록될 때마다 호출되는 경량 훅(상주 코어 엔진 실시간 IPC 동기화용).
+    public var onDidWriteKV: (@Sendable (_ pluginID: String, _ key: String) -> Void)?
+
     public init(rootURL: URL? = nil) throws {
         let base: URL
         if let rootURL {
@@ -251,23 +254,28 @@ public final class VaultStorage: @unchecked Sendable {
 
     public func setKV(pluginID: String, key: String, value: String) throws {
         try validatePluginID(pluginID)
-        lock.lock()
-        defer { lock.unlock() }
-        guard let db else { throw VaultError.sqliteError("database closed") }
-        let sql = "INSERT OR REPLACE INTO plugin_kv (plugin_id, key, value, updated_at) VALUES (?1, ?2, ?3, ?4);"
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            throw VaultError.sqliteError(String(cString: sqlite3_errmsg(db)))
+        var callback: (@Sendable (String, String) -> Void)?
+        do {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let db else { throw VaultError.sqliteError("database closed") }
+            let sql = "INSERT OR REPLACE INTO plugin_kv (plugin_id, key, value, updated_at) VALUES (?1, ?2, ?3, ?4);"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw VaultError.sqliteError(String(cString: sqlite3_errmsg(db)))
+            }
+            defer { sqlite3_finalize(stmt) }
+            let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            sqlite3_bind_text(stmt, 1, pluginID, -1, transient)
+            sqlite3_bind_text(stmt, 2, key, -1, transient)
+            sqlite3_bind_text(stmt, 3, value, -1, transient)
+            sqlite3_bind_int64(stmt, 4, Int64(Date().timeIntervalSince1970 * 1000))
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                throw VaultError.sqliteError(String(cString: sqlite3_errmsg(db)))
+            }
+            callback = onDidWriteKV
         }
-        defer { sqlite3_finalize(stmt) }
-        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-        sqlite3_bind_text(stmt, 1, pluginID, -1, transient)
-        sqlite3_bind_text(stmt, 2, key, -1, transient)
-        sqlite3_bind_text(stmt, 3, value, -1, transient)
-        sqlite3_bind_int64(stmt, 4, Int64(Date().timeIntervalSince1970 * 1000))
-        guard sqlite3_step(stmt) == SQLITE_DONE else {
-            throw VaultError.sqliteError(String(cString: sqlite3_errmsg(db)))
-        }
+        callback?(pluginID, key)
     }
 
     public func getKV(pluginID: String, key: String) throws -> String? {

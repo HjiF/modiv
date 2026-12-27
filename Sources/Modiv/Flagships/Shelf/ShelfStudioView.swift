@@ -319,8 +319,8 @@ struct ShelfStudioView: View {
                     FlagshipToggleRow(
                         icon: "hand.wave.fill",
                         tint: FlagshipPalette.primary,
-                        title: isKo ? "드래그 흔들기(Shake)로 노치 선반 자동 열기" : "Shake Cursor While Dragging to Open Shelf",
-                        subtitle: isKo ? "GlobalEventTapHub 공유 · 드래그 중 가속도 급반전 감지" : "Shared GlobalEventTapHub · Acceleration reversal detection",
+                        title: isKo ? "드래그 흔들기로 선반 열기" : "Shake to Open Shelf",
+                        subtitle: isKo ? "파일을 끌다 흔들면 노치 선반 표시" : "Shake cursor while dragging files",
                         isOn: Binding(
                             get: { settings.shakeToOpen },
                             set: { v in updateShelfSettings { $0.shakeToOpen = v } }
@@ -345,8 +345,8 @@ struct ShelfStudioView: View {
                     FlagshipToggleRow(
                         icon: "macbook.gen2",
                         tint: FlagshipPalette.indigo,
-                        title: isKo ? "노치 상단 호버 전개 (비노치 모니터 중앙 필 자동 대응)" : "Notch Hover Expansion (Auto Pill on External Displays)",
-                        subtitle: isKo ? "파일 선반 · 미디어 컨트롤 · Ice Bar 통합 표시" : "Unified shelf, media controls, and Ice Bar",
+                        title: isKo ? "노치 호버 자동 펼침" : "Notch Hover Expansion",
+                        subtitle: isKo ? "파일 선반 · 미디어 · 메뉴바 통합" : "Shelf, media, and Ice Bar",
                         isOn: Binding(
                             get: { settings.notchHoverEnabled },
                             set: { v in updateShelfSettings { $0.notchHoverEnabled = v } }
@@ -356,8 +356,8 @@ struct ShelfStudioView: View {
                     FlagshipToggleRow(
                         icon: "checkmark.circle",
                         tint: FlagshipPalette.secondary,
-                        title: isKo ? "드래그 아웃 완료 시 선반에서 자동 제거" : "Auto-Remove Item After Drag-Out",
-                        subtitle: isKo ? "임시 적재 후 다른 앱에 드롭하면 깔끔하게 정리" : "Keeps the drop shelf tidy automatically",
+                        title: isKo ? "드롭 후 선반에서 자동 비우기" : "Auto-Remove After Drop",
+                        subtitle: isKo ? "다른 앱에 놓으면 선반 항목 자동 정리" : "Clears item once dropped elsewhere",
                         isOn: Binding(
                             get: { settings.autoClearAfterDrop },
                             set: { v in updateShelfSettings { $0.autoClearAfterDrop = v } }
@@ -589,8 +589,8 @@ struct ShelfStudioView: View {
                     FlagshipToggleRow(
                         icon: "line.3.horizontal.decrease.circle",
                         tint: FlagshipPalette.primary,
-                        title: isKo ? "접이식 메뉴바 구분선(NSStatusItem) 활성화" : "Enable Collapsible Menu Bar Separator",
-                        subtitle: isKo ? "구분선 왼쪽 서드파티 아이콘을 원클릭으로 접고 펼칩니다 (Ice 방식)" : "Collapse icons to the left of the separator with one click",
+                        title: isKo ? "메뉴바 아이콘 접기 구분선" : "Collapsible Menu Bar Divider",
+                        subtitle: isKo ? "구분선 왼쪽 아이콘 원클릭 숨김" : "Hide icons left of divider",
                         isOn: Binding(
                             get: { cfg.separatorEnabled },
                             set: { enabled in

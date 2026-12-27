@@ -277,7 +277,7 @@ final class CleanerViewModel: ObservableObject {
         let broker = cleaner
         Task { @MainActor [weak self] in
             let artifacts = await Task.detached(priority: .utility) {
-                broker.inspectApp(bundleID: app.bundleID, appName: app.name)
+                broker.inspectApp(bundleID: app.bundleID, appName: app.name, appPath: app.path)
             }.value
             guard let self else { return }
             self.inspectedArtifacts = artifacts
@@ -287,9 +287,19 @@ final class CleanerViewModel: ObservableObject {
 
     func trashSelectedArtifacts() -> [String: Any] {
         let paths = Array(selectedArtifactPaths)
-        let res = cleaner.trashPaths(paths)
+        let res: [String: Any]
         if let app = selectedApp {
-            selectApp(app)
+            res = cleaner.uninstallAppCompletely(bundleID: app.bundleID, paths: paths)
+            if !FileManager.default.fileExists(atPath: app.path) {
+                selectedApp = nil
+                inspectedArtifacts = []
+                selectedArtifactPaths = []
+            } else {
+                selectApp(app)
+            }
+            loadInstalledAppsAsync()
+        } else {
+            res = cleaner.trashPaths(paths)
         }
         refreshFreeSpaceSummary()
         return res
@@ -446,6 +456,9 @@ struct CleanerStudioView: View {
 
     private var isKo: Bool { appState.lang == .ko }
     private var compact: Bool { availableWidth < 720 }
+    private var splitListHeight: CGFloat { max(180, min(680, appState.windowHeight - 405)) }
+    private var detailListHeight: CGFloat { max(140, splitListHeight - 54) }
+    private var orphanListHeight: CGFloat { max(160, min(560, appState.windowHeight - 465)) }
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -685,7 +698,7 @@ struct CleanerStudioView: View {
                 Action("app.badge.checkmark", isKo ? "설치된 앱 (\(viewModel.installedApps.count))" : "Installed Apps (\(viewModel.installedApps.count))", kind: viewModel.showOrphansMode ? .soft : .selected) {
                     viewModel.showOrphansMode = false
                 }
-                Action("doc.questionmark", isKo ? "고아 잔여물 (\(viewModel.orphanedLeftovers.count))" : "Orphaned Leftovers (\(viewModel.orphanedLeftovers.count))", kind: viewModel.showOrphansMode ? .selected : .soft) {
+                Action("doc.questionmark", isKo ? "삭제된 앱 잔여물 (\(viewModel.orphanedLeftovers.count))" : "Deleted App Leftovers (\(viewModel.orphanedLeftovers.count))", kind: viewModel.showOrphansMode ? .selected : .soft) {
                     viewModel.showOrphansMode = true
                 }
                 Spacer()
@@ -716,41 +729,45 @@ struct CleanerStudioView: View {
 
     private func installedAppsListCard(_ apps: [InstalledAppSummary]) -> some View {
         FlagshipSectionCard(
-            title: isKo ? "설치된 애플리케이션" : "Installed Applications",
+            title: isKo ? "설치된 애플리케이션 (\(apps.count))" : "Installed Applications (\(apps.count))",
             icon: "square.grid.2x2.fill",
             tint: FlagshipPalette.primary
         ) {
-            VStack(spacing: 5) {
-                ForEach(apps.prefix(20)) { app in
-                    let active = viewModel.selectedApp?.bundleID == app.bundleID
-                    Button {
-                        viewModel.selectApp(app)
-                    } label: {
-                        HStack(spacing: 9) {
-                            AppGlyph(bundle: app.bundleID, size: 22)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(app.name)
-                                    .font(M.Fonts.body)
-                                    .fontWeight(active ? .bold : .medium)
-                                    .foregroundStyle(active ? M.selectedInk : M.ink)
-                                    .lineLimit(1)
-                                Text(app.bundleID)
-                                    .font(M.Fonts.caption)
-                                    .foregroundStyle(M.quiet)
-                                    .lineLimit(1)
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(spacing: 5) {
+                    ForEach(apps) { app in
+                        let active = viewModel.selectedApp?.bundleID == app.bundleID
+                        Button {
+                            viewModel.selectApp(app)
+                        } label: {
+                            HStack(spacing: 9) {
+                                AppGlyph(bundle: app.bundleID, size: 22)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(app.name)
+                                        .font(M.Fonts.body)
+                                        .fontWeight(active ? .bold : .medium)
+                                        .foregroundStyle(active ? M.selectedInk : M.ink)
+                                        .lineLimit(1)
+                                    Text(app.bundleID)
+                                        .font(M.Fonts.caption)
+                                        .foregroundStyle(M.quiet)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Text(CleanerSunburstView.formatBytes(app.sizeBytes))
+                                    .font(M.Fonts.metric)
+                                    .foregroundStyle(M.sub)
                             }
-                            Spacer()
-                            Text(CleanerSunburstView.formatBytes(app.sizeBytes))
-                                .font(M.Fonts.metric)
-                                .foregroundStyle(M.sub)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(active ? M.selectedRow : M.over, in: M.shape(10))
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(active ? M.selectedRow : M.over, in: M.shape(10))
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.trailing, 4)
             }
+            .frame(height: compact ? 220 : splitListHeight)
         }
     }
 
@@ -760,7 +777,7 @@ struct CleanerStudioView: View {
             .reduce(UInt64(0)) { $0 &+ $1.sizeBytes }
 
         return FlagshipSectionCard(
-            title: viewModel.selectedApp.map { isKo ? "\($0.name) — 8개 영역 잔여물 감사" : "\($0.name) — 8-Area Leftovers" }
+            title: viewModel.selectedApp.map { isKo ? "\($0.name) — 앱 본체 · 잔여물 완전 삭제 감사" : "\($0.name) — Full Uninstall Audit" }
                 ?? (isKo ? "앱을 선택하세요" : "Select an App"),
             icon: "magnifyingglass.circle.fill",
             tint: FlagshipPalette.secondary,
@@ -778,121 +795,182 @@ struct CleanerStudioView: View {
                         : "Audited all 8 safe Library areas (Group Containers & Documents are strictly protected)."
                 )
             } else {
-                VStack(spacing: 6) {
-                    ForEach(viewModel.inspectedArtifacts) { art in
-                        let checked = viewModel.selectedArtifactPaths.contains(art.path)
-                        HStack(spacing: 8) {
-                            Button {
-                                if checked { viewModel.selectedArtifactPaths.remove(art.path) }
-                                else { viewModel.selectedArtifactPaths.insert(art.path) }
-                            } label: {
-                                Glyph(checked ? "checkmark.circle.fill" : "circle", 15)
-                                    .foregroundStyle(checked ? FlagshipPalette.primary : M.quiet)
-                            }
-                            .buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 10) {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        LazyVStack(spacing: 6) {
+                            ForEach(viewModel.inspectedArtifacts) { art in
+                                let checked = viewModel.selectedArtifactPaths.contains(art.path)
+                                HStack(spacing: 8) {
+                                    Button {
+                                        if checked { viewModel.selectedArtifactPaths.remove(art.path) }
+                                        else { viewModel.selectedArtifactPaths.insert(art.path) }
+                                    } label: {
+                                        Glyph(checked ? "checkmark.circle.fill" : "circle", 15)
+                                            .foregroundStyle(checked ? FlagshipPalette.primary : M.quiet)
+                                    }
+                                    .buttonStyle(.plain)
 
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(art.category)
-                                    .font(M.Fonts.small)
-                                    .foregroundStyle(FlagshipPalette.primary)
-                                Text(art.path)
-                                    .font(M.Fonts.caption)
-                                    .foregroundStyle(M.sub)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            Spacer()
-                            Text(CleanerSunburstView.formatBytes(art.sizeBytes))
-                                .font(M.Fonts.metric)
-                                .foregroundStyle(M.ink)
-                            Tool("folder", isKo ? "Finder" : "Reveal", side: 22) {
-                                _ = CleanerAuditBroker.shared.revealPath(art.path)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(art.category)
+                                            .font(M.Fonts.small)
+                                            .foregroundStyle(FlagshipPalette.primary)
+                                        Text(art.path)
+                                            .font(M.Fonts.caption)
+                                            .foregroundStyle(M.sub)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                    Spacer()
+                                    Text(CleanerSunburstView.formatBytes(art.sizeBytes))
+                                        .font(M.Fonts.metric)
+                                        .foregroundStyle(M.ink)
+                                    Tool("folder", isKo ? "Finder에서 열기 (삭제 안 함)" : "Reveal in Finder", side: 22) {
+                                        _ = CleanerAuditBroker.shared.revealPath(art.path)
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(M.over, in: M.shape(10))
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(M.over, in: M.shape(10))
+                        .padding(.trailing, 4)
                     }
-                }
+                    .frame(height: compact ? 200 : detailListHeight)
 
-                HStack {
-                    Text(isKo ? "보호 불변식: Group Containers · 개인 문서 삭제 차단" : "Invariant: Group Containers & Personal Docs blocked")
-                        .font(M.Fonts.caption)
-                        .foregroundStyle(M.quiet)
-                    Spacer()
-                    Primary(
-                        title: isKo ? "선택 잔여물 휴지통 이동" : "Trash Selected Leftovers",
-                        icon: "trash"
-                    ) {
-                        let res = viewModel.trashSelectedArtifacts()
-                        let trashed = (res["trashed"] as? [String])?.count ?? 0
-                        let mb = (res["freed_mb"] as? Double) ?? 0
-                        appState.showToast(isKo ? String(format: "%d건 이동 · %.1f MB 회수", trashed, mb) : String(format: "Moved %d items · %.1f MB", trashed, mb))
+                    HStack {
+                        Action("checkmark.circle", isKo ? "전체 선택" : "Select All", kind: .soft) {
+                            viewModel.selectedArtifactPaths = Set(viewModel.inspectedArtifacts.map(\.path))
+                        }
+                        Action("circle", isKo ? "선택 해제" : "Clear", kind: .soft) {
+                            viewModel.selectedArtifactPaths.removeAll()
+                        }
+                        Spacer()
+                        Primary(
+                            title: isKo ? "앱 본체 + 선택 잔여물 완전 삭제" : "Uninstall App & Leftovers",
+                            icon: "trash"
+                        ) {
+                            let res = viewModel.trashSelectedArtifacts()
+                            let trashed = (res["trashed"] as? [String])?.count ?? 0
+                            let mb = (res["freed_mb"] as? Double) ?? 0
+                            appState.showToast(isKo ? String(format: "%d건 완전 삭제(휴지통) · %.1f MB 회수", trashed, mb) : String(format: "Uninstalled %d items · %.1f MB", trashed, mb))
+                        }
+                        .disabled(viewModel.selectedArtifactPaths.isEmpty)
                     }
-                    .disabled(viewModel.selectedArtifactPaths.isEmpty)
                 }
             }
         }
     }
 
     private var orphansCard: some View {
-        FlagshipSectionCard(
-            title: isKo ? "미설치 앱 고아 잔여물 감사" : "Orphaned Leftovers (Uninstalled Apps)",
-            icon: "doc.questionmark.fill",
-            tint: FlagshipPalette.amber
-        ) {
-            if viewModel.orphanedLeftovers.isEmpty {
-                FlagshipEmptyState(
-                    icon: "checkmark.shield.fill",
-                    title: isKo ? "고아 잔여물이 발견되지 않았습니다" : "No Orphaned Leftovers",
-                    subtitle: isKo ? "설치된 앱과 매칭되지 않는 잔여 폴더가 없습니다." : "All reverse-DNS library entries match installed apps."
-                )
-            } else {
-                VStack(spacing: 6) {
-                    ForEach(viewModel.orphanedLeftovers.prefix(20)) { orphan in
-                        let checked = viewModel.selectedOrphanPaths.contains(orphan.path)
-                        HStack(spacing: 8) {
-                            Button {
-                                if checked { viewModel.selectedOrphanPaths.remove(orphan.path) }
-                                else { viewModel.selectedOrphanPaths.insert(orphan.path) }
-                            } label: {
-                                Glyph(checked ? "checkmark.circle.fill" : "circle", 15)
-                                    .foregroundStyle(checked ? FlagshipPalette.amber : M.quiet)
-                            }
-                            .buttonStyle(.plain)
+        let selectedBytes = viewModel.orphanedLeftovers
+            .filter { viewModel.selectedOrphanPaths.contains($0.path) }
+            .reduce(UInt64(0)) { $0 &+ $1.sizeBytes }
 
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(orphan.bundleID)
-                                    .font(M.Fonts.label)
-                                    .foregroundStyle(M.ink)
-                                    .lineLimit(1)
-                                Text("\(orphan.category) · \(orphan.path)")
-                                    .font(M.Fonts.caption)
-                                    .foregroundStyle(M.quiet)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            Spacer()
-                            Text(CleanerSunburstView.formatBytes(orphan.sizeBytes))
-                                .font(M.Fonts.metric)
-                                .foregroundStyle(M.ink)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(M.over, in: M.shape(10))
-                    }
-                }
-                HStack {
+        return FlagshipSectionCard(
+            title: isKo ? "삭제된 앱 잔여물 정리" : "Deleted App Leftovers",
+            icon: "doc.questionmark.fill",
+            tint: FlagshipPalette.amber,
+            headerTrailing: {
+                Text(CleanerSunburstView.formatBytes(selectedBytes))
+                    .font(M.Fonts.metric)
+                    .foregroundStyle(FlagshipPalette.amber)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Glyph("info.circle.fill", 13).foregroundStyle(M.accent)
+                    Text(isKo
+                         ? "이미 지운 앱이 ~/Library에 남겨둔 흔적입니다. 현재 설치된 앱의 보조 파일과 Apple·개발 툴체인은 자동 제외되며, 모든 항목은 영구 삭제가 아닌 휴지통으로 안전 이동됩니다."
+                         : "Leftovers left in ~/Library by previously removed apps. Installed app helpers and system/dev toolchains are automatically excluded, and items move safely to Trash.")
+                        .font(M.Fonts.caption)
+                        .foregroundStyle(M.ink)
                     Spacer()
-                    Primary(
-                        title: isKo ? "선택 고아 파일 휴지통 이동 (\(viewModel.selectedOrphanPaths.count))" : "Trash Selected Orphans (\(viewModel.selectedOrphanPaths.count))",
-                        icon: "trash"
-                    ) {
-                        let res = viewModel.trashSelectedOrphans()
-                        let count = (res["trashed"] as? [String])?.count ?? 0
-                        appState.showToast(isKo ? "고아 항목 \(count)건 휴지통 이동 완료" : "Moved \(count) orphaned items to Trash")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(M.accent.opacity(0.11), in: M.shape(10))
+
+                if viewModel.orphanedLeftovers.isEmpty {
+                    FlagshipEmptyState(
+                        icon: "checkmark.shield.fill",
+                        title: isKo ? "삭제된 앱 잔여물이 없습니다" : "No Deleted App Leftovers",
+                        subtitle: isKo ? "현재 설치된 앱과 관련 없는 찌꺼기 파일이 발견되지 않았습니다." : "No orphaned leftover files detected."
+                    )
+                } else {
+                    HStack(spacing: 8) {
+                        Action("checkmark.circle.fill", isKo ? "전체 선택 (\(viewModel.orphanedLeftovers.count))" : "Select All", kind: .soft) {
+                            viewModel.selectedOrphanPaths = Set(viewModel.orphanedLeftovers.map(\.path))
+                        }
+                        Action("sparkles", isKo ? "캐시만 선택 (안전)" : "Caches Only", kind: .soft) {
+                            viewModel.selectedOrphanPaths = Set(
+                                viewModel.orphanedLeftovers
+                                    .filter { $0.category == "Caches" || $0.category == "Saved Application State" }
+                                    .map(\.path)
+                            )
+                        }
+                        Action("circle", isKo ? "선택 해제" : "Clear", kind: .soft) {
+                            viewModel.selectedOrphanPaths.removeAll()
+                        }
+                        Spacer()
                     }
-                    .disabled(viewModel.selectedOrphanPaths.isEmpty)
+
+                    ScrollView(.vertical, showsIndicators: true) {
+                        LazyVStack(spacing: 6) {
+                            ForEach(viewModel.orphanedLeftovers) { orphan in
+                                let checked = viewModel.selectedOrphanPaths.contains(orphan.path)
+                                HStack(spacing: 8) {
+                                    Button {
+                                        if checked { viewModel.selectedOrphanPaths.remove(orphan.path) }
+                                        else { viewModel.selectedOrphanPaths.insert(orphan.path) }
+                                    } label: {
+                                        Glyph(checked ? "checkmark.circle.fill" : "circle", 15)
+                                            .foregroundStyle(checked ? FlagshipPalette.amber : M.quiet)
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(orphan.bundleID)
+                                            .font(M.Fonts.label)
+                                            .foregroundStyle(M.ink)
+                                            .lineLimit(1)
+                                        Text("\(orphan.category) · \(orphan.path)")
+                                            .font(M.Fonts.caption)
+                                            .foregroundStyle(M.quiet)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                    Spacer()
+                                    Text(CleanerSunburstView.formatBytes(orphan.sizeBytes))
+                                        .font(M.Fonts.metric)
+                                        .foregroundStyle(M.ink)
+                                    Tool("folder", isKo ? "Finder에서 열기 (삭제 안 함)" : "Reveal in Finder", side: 22) {
+                                        _ = CleanerAuditBroker.shared.revealPath(orphan.path)
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(M.over, in: M.shape(10))
+                            }
+                        }
+                        .padding(.trailing, 4)
+                    }
+                    .frame(height: compact ? 200 : orphanListHeight)
+
+                    HStack {
+                        Text(isKo ? "선택 \(viewModel.selectedOrphanPaths.count)건 · \(CleanerSunburstView.formatBytes(selectedBytes))" : "\(viewModel.selectedOrphanPaths.count) selected · \(CleanerSunburstView.formatBytes(selectedBytes))")
+                            .font(M.Fonts.label)
+                            .foregroundStyle(M.sub)
+                        Spacer()
+                        Primary(
+                            title: isKo ? "선택 잔여물 휴지통 이동 (\(viewModel.selectedOrphanPaths.count))" : "Move Selected to Trash (\(viewModel.selectedOrphanPaths.count))",
+                            icon: "trash"
+                        ) {
+                            let res = viewModel.trashSelectedOrphans()
+                            let count = (res["trashed"] as? [String])?.count ?? 0
+                            appState.showToast(isKo ? "삭제된 앱 잔여물 \(count)건 휴지통 이동 완료" : "Moved \(count) leftover items to Trash")
+                        }
+                        .disabled(viewModel.selectedOrphanPaths.isEmpty)
+                    }
                 }
             }
         }

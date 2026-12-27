@@ -258,15 +258,32 @@ extension View {
     }
 }
 
-/// 60fps 네이티브 SwiftUI 2D 벤토 레이아웃 — 반응형 컬럼 자동 조절 + 2D 빈패킹 + 자동 빈칸 확장(Auto-Fit).
+/// 60fps 네이티브 SwiftUI 2D 벤토 레이아웃 — 반응형 컬럼 자동 조절 + 2D 빈패킹 + 자동 빈칸 확장(Auto-Fit) + 1px 정수 좌표 정렬.
 struct BentoGridLayout: Layout {
-    var spacing: CGFloat = 12
-    var rowUnitHeight: CGFloat = 114
-    var compactStripHeight: CGFloat = 56
+    static let defaultSpacing: CGFloat = 12
+    static let defaultRowUnitHeight: CGFloat = 122
+    static let defaultCompactStripHeight: CGFloat = 56
+
+    var spacing: CGFloat = BentoGridLayout.defaultSpacing
+    var rowUnitHeight: CGFloat = BentoGridLayout.defaultRowUnitHeight
+    var compactStripHeight: CGFloat = BentoGridLayout.defaultCompactStripHeight
     var autoFit: Bool = true
 
+    static func exactTileHeight(
+        for item: DashboardWidgetItem,
+        spanRows: Int,
+        rowUnitHeight: CGFloat = defaultRowUnitHeight,
+        compactStripHeight: CGFloat = defaultCompactStripHeight,
+        spacing: CGFloat = defaultSpacing
+    ) -> CGFloat {
+        if item.kind == .studioDock && item.size == .strip {
+            return compactStripHeight
+        }
+        return CGFloat(spanRows) * rowUnitHeight + CGFloat(max(0, spanRows - 1)) * spacing
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = max(300, proposal.width ?? 960)
+        let width = max(300, (proposal.width ?? 960).rounded())
         let items = subviews.map { $0[BentoItemLayoutKey.self] }
         let cols = BentoPlacementEngine.columnCount(forWidth: width)
         let (placements, totalRows) = BentoPlacementEngine.pack(items: items, columns: cols, autoFit: autoFit)
@@ -281,10 +298,17 @@ struct BentoGridLayout: Layout {
         let cols = BentoPlacementEngine.columnCount(forWidth: width)
         let (placements, totalRows) = BentoPlacementEngine.pack(items: items, columns: cols, autoFit: autoFit)
         let rowHeights = computeRowHeights(placements: placements, totalRows: totalRows)
-        let cellW = (width - CGFloat(max(0, cols - 1)) * spacing) / CGFloat(cols)
+
+        // 정수 픽셀 경계 테이블 생성: 2x1 우측 경계와 1x1+1x1 우측 경계가 0.0px 정확히 일치
+        let totalSpacingW = CGFloat(max(0, cols - 1)) * spacing
+        let usableW = max(1, width - totalSpacingW)
+        var colEdges = [CGFloat](repeating: 0, count: cols + 1)
+        for c in 0...cols {
+            colEdges[c] = (usableW * CGFloat(c) / CGFloat(cols)).rounded()
+        }
 
         var rowOffsets: [CGFloat] = []
-        var curY = bounds.minY
+        var curY = bounds.minY.rounded()
         for h in rowHeights {
             rowOffsets.append(curY)
             curY += h + spacing
@@ -294,9 +318,12 @@ struct BentoGridLayout: Layout {
         for view in subviews {
             let item = view[BentoItemLayoutKey.self]
             guard let p = byID[item.id] else { continue }
-            let x = bounds.minX + CGFloat(p.col) * (cellW + spacing)
+            let startCol = min(max(0, p.col), max(0, cols - 1))
+            let endCol = min(cols, startCol + max(1, p.colSpan))
+            let x = bounds.minX.rounded() + colEdges[startCol] + CGFloat(startCol) * spacing
+            let rightEdge = bounds.minX.rounded() + colEdges[endCol] + CGFloat(max(0, endCol - 1)) * spacing
+            let w = max(1, rightEdge - x)
             let y = rowOffsets[min(p.row, max(0, rowOffsets.count - 1))]
-            let w = CGFloat(p.colSpan) * cellW + CGFloat(max(0, p.colSpan - 1)) * spacing
             let h: CGFloat = (p.row..<min(rowHeights.count, p.row + p.rowSpan)).reduce(0) { acc, r in
                 acc + rowHeights[r]
             } + CGFloat(max(0, p.rowSpan - 1)) * spacing
@@ -331,8 +358,9 @@ final class HomeBentoStore: ObservableObject {
     @Published var autoFit: Bool
     @Published var isEditing: Bool = false
 
-    /// E2E 검증 시 실창 내 버튼의 SwiftUI 글로벌 프레임(window top-left 기준)을 추적한다.
+    /// E2E 검증 시 실창 내 버튼 및 카드의 SwiftUI 글로벌 프레임(window top-left 기준)을 추적한다.
     var buttonFramesInWindowTopLeft: [String: CGRect] = [:]
+    var tileFramesInWindowTopLeft: [String: CGRect] = [:]
 
     private weak var vault: VaultStorage?
     private var loadedFromVault = false
@@ -455,6 +483,20 @@ extension View {
                     }
                     .onChange(of: geo.frame(in: .global)) { _, newRect in
                         store.buttonFramesInWindowTopLeft[id] = newRect
+                    }
+            }
+        )
+    }
+
+    func trackBentoTileFrame(_ id: String, in store: HomeBentoStore) -> some View {
+        background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear {
+                        store.tileFramesInWindowTopLeft[id] = geo.frame(in: .global)
+                    }
+                    .onChange(of: geo.frame(in: .global)) { _, newRect in
+                        store.tileFramesInWindowTopLeft[id] = newRect
                     }
             }
         )

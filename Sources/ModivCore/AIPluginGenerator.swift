@@ -53,7 +53,7 @@ public final class AIPluginGenerator: @unchecked Sendable {
         switch lang {
         case .ko:
             return inspirationPrompts
-        case .en:
+        default:
             return [
                 "Build a real-time character, word & UTF-8 byte counter",
                 "Build a secure random password generator",
@@ -69,10 +69,11 @@ public final class AIPluginGenerator: @unchecked Sendable {
 
     public func detectAvailableProviders(keychain: KeychainStoring? = nil) -> [AIProviderKind] {
         let fm = FileManager.default
+        let home = NSHomeDirectory()
         var available: [AIProviderKind] = [.auto]
         if fm.isExecutableFile(atPath: "/opt/homebrew/bin/claude") { available.append(.claudeCLI) }
-        if fm.isExecutableFile(atPath: "/Users/ezbuilder/.local/bin/agx") { available.append(.agxCLI) }
-        if fm.isExecutableFile(atPath: "/Users/ezbuilder/.local/bin/codex") { available.append(.codexCLI) }
+        if fm.isExecutableFile(atPath: "\(home)/.local/bin/agx") { available.append(.agxCLI) }
+        if fm.isExecutableFile(atPath: "\(home)/.local/bin/codex") { available.append(.codexCLI) }
         if (try? keychain?.getSecret(pluginID: "modiv.host.ai", key: "gemini_api_key")) != nil {
             available.append(.geminiAPI)
         }
@@ -110,7 +111,7 @@ public final class AIPluginGenerator: @unchecked Sendable {
             }
         case .agxCLI:
             do {
-                pkg = try await runCLI(executable: "/Users/ezbuilder/.local/bin/agx", args: ["chat", "-m", "neon", "--raw", buildSystemPrompt(for: trimmed)], prompt: trimmed)
+                pkg = try await runCLI(executable: "\(NSHomeDirectory())/.local/bin/agx", args: ["chat", "-m", "neon", "--raw", buildSystemPrompt(for: trimmed)], prompt: trimmed)
             } catch {
                 usedProvider = .instantBuilder
                 fallbackReason = "AGX CLI 폴백: \(error.localizedDescription)"
@@ -118,7 +119,7 @@ public final class AIPluginGenerator: @unchecked Sendable {
             }
         case .codexCLI:
             do {
-                pkg = try await runCLI(executable: "/Users/ezbuilder/.local/bin/codex", args: ["exec", buildSystemPrompt(for: trimmed)], prompt: trimmed)
+                pkg = try await runCLI(executable: "\(NSHomeDirectory())/.local/bin/codex", args: ["exec", buildSystemPrompt(for: trimmed)], prompt: trimmed)
             } catch {
                 usedProvider = .instantBuilder
                 fallbackReason = "Codex CLI 폴백: \(error.localizedDescription)"
@@ -217,7 +218,7 @@ public final class AIPluginGenerator: @unchecked Sendable {
         return try await generatePlugin(prompt: prompt, provider: provider, keychain: keychain)
     }
 
-    // MARK: - Real CLI / HTTP Adapters (45s timeout, HOME=/Users/ezbuilder)
+    // MARK: - Real CLI / HTTP Adapters (45s timeout)
 
     private func runCLI(executable: String, args: [String], prompt: String) async throws -> ModivPackage {
         guard FileManager.default.isExecutableFile(atPath: executable) else {
@@ -228,9 +229,10 @@ public final class AIPluginGenerator: @unchecked Sendable {
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: executable)
                 proc.arguments = args
+                let home = NSHomeDirectory()
                 var env = ProcessInfo.processInfo.environment
-                env["HOME"] = "/Users/ezbuilder"
-                env["PATH"] = "/Users/ezbuilder/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+                env["HOME"] = home
+                env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
                 proc.environment = env
                 let outPipe = Pipe()
                 proc.standardOutput = outPipe

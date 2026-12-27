@@ -226,13 +226,10 @@ struct TimeTrackStudioView: View {
                                 StatusPill(label: rule.category.titleKo, tone: .neutral)
                                 Text(rule.projectTag).font(M.Fonts.caption).foregroundStyle(M.sub)
                                 Spacer()
-                                Button {
+                                Tool("trash", isKo ? "분류 규칙 삭제" : "Delete Rule", side: 24) {
                                     rules.removeAll { $0.id == rule.id }
                                     TimeTrackerBroker.shared.setRules(rules)
-                                } label: {
-                                    Glyph("trash", 11).foregroundStyle(M.sub)
                                 }
-                                .buttonStyle(.plain)
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)

@@ -1,7 +1,24 @@
 import AppKit
+import ColorSync
 import CoreGraphics
 import Darwin
 import Foundation
+
+public struct ColorSyncProfileInfo: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let urlPath: String
+    public let isFactoryDefault: Bool
+
+    public var url: URL { URL(fileURLWithPath: urlPath) }
+
+    public init(name: String, urlPath: String, isFactoryDefault: Bool = false) {
+        self.id = isFactoryDefault ? "__factory_default__" : urlPath
+        self.name = name
+        self.urlPath = urlPath
+        self.isFactoryDefault = isFactoryDefault
+    }
+}
 
 public struct DisplayInfo: Sendable, Codable, Equatable {
     public let id: UInt32
@@ -112,6 +129,13 @@ public struct DisplayTopologyNode: Identifiable, Codable, Sendable, Equatable {
     public let controlMethod: BrightnessControlMethod
     public let activeInput: DisplayInputSource?
     public let isVirtual: Bool
+    public let rotationDegrees: Int
+    public let isMirrored: Bool
+    public let mirrorMasterID: UInt32?
+    public let supportsHDR: Bool
+    public let isHDREnabled: Bool
+    public let hardwareSynced: Bool
+    public let isProtected: Bool
 
     public var frame: CGRect {
         CGRect(x: originX, y: originY, width: Double(width), height: Double(height))
@@ -136,7 +160,14 @@ public struct DisplayTopologyNode: Identifiable, Codable, Sendable, Equatable {
         supportsDDC: Bool,
         controlMethod: BrightnessControlMethod,
         activeInput: DisplayInputSource?,
-        isVirtual: Bool = false
+        isVirtual: Bool = false,
+        rotationDegrees: Int = 0,
+        isMirrored: Bool = false,
+        mirrorMasterID: UInt32? = nil,
+        supportsHDR: Bool = false,
+        isHDREnabled: Bool = false,
+        hardwareSynced: Bool = false,
+        isProtected: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -157,6 +188,13 @@ public struct DisplayTopologyNode: Identifiable, Codable, Sendable, Equatable {
         self.controlMethod = controlMethod
         self.activeInput = activeInput
         self.isVirtual = isVirtual
+        self.rotationDegrees = rotationDegrees
+        self.isMirrored = isMirrored
+        self.mirrorMasterID = mirrorMasterID
+        self.supportsHDR = supportsHDR
+        self.isHDREnabled = isHDREnabled
+        self.hardwareSynced = hardwareSynced
+        self.isProtected = isProtected
     }
 }
 
@@ -315,6 +353,7 @@ public final class DisplayBroker: @unchecked Sendable {
     private var onReconfiguration: (@Sendable ([DisplayTopologyNode]) -> Void)?
     private var reconfigWorkItem: DispatchWorkItem?
     private let reconfigQueue = DispatchQueue(label: "app.ezbuilder.modiv.display.reconfig", qos: .utility)
+    private var protectedSnapshots: [CGDirectDisplayID: DisplayProfileItem] = [:]
 
     public init(ddc: DisplayDDCAdapter = .shared) {
         self.ddc = ddc
@@ -368,7 +407,10 @@ public final class DisplayBroker: @unchecked Sendable {
 
         lock.lock()
         let virtualIDs = Set(virtualDisplays.values.map(\.record.displayID))
+        let protectedIDs = Set(protectedSnapshots.keys)
         lock.unlock()
+
+        let guards = PrivateAPIGuards.shared
 
         return displays.map { id in
             let mode = CGDisplayCopyDisplayMode(id)
@@ -381,6 +423,13 @@ public final class DisplayBroker: @unchecked Sendable {
             let isBuiltIn = CGDisplayIsBuiltin(id) != 0
             let rate = mode?.refreshRate ?? 60.0
             let name = screenNames[id] ?? (isBuiltIn ? "Built-in Display" : "External Display \(id)")
+            let rot = Int(CGDisplayRotation(id).rounded())
+            let inMirror = CGDisplayIsInMirrorSet(id) != 0
+            let rawMaster = CGDisplayMirrorsDisplay(id)
+            let masterID: UInt32? = rawMaster != kCGNullDirectDisplay ? rawMaster : nil
+            let hdrSupport = guards.supportsHDRMode(displayID: id)
+            let hdrOn = hdrSupport && guards.isHDRModeEnabled(displayID: id)
+            let synced = isBuiltIn || ddc.hardwareSnapshot(for: id) != nil
 
             return DisplayTopologyNode(
                 id: id,
@@ -401,7 +450,14 @@ public final class DisplayBroker: @unchecked Sendable {
                 supportsDDC: ddc.supportsHardwareDDC(for: id),
                 controlMethod: ddc.controlMethod(for: id),
                 activeInput: ddc.activeInputSource(for: id),
-                isVirtual: virtualIDs.contains(id)
+                isVirtual: virtualIDs.contains(id),
+                rotationDegrees: rot,
+                isMirrored: inMirror,
+                mirrorMasterID: masterID,
+                supportsHDR: hdrSupport,
+                isHDREnabled: hdrOn,
+                hardwareSynced: synced,
+                isProtected: protectedIDs.contains(id)
             )
         }
     }
@@ -446,6 +502,281 @@ public final class DisplayBroker: @unchecked Sendable {
     @discardableResult
     public func switchInputSource(_ source: DisplayInputSource, for displayID: CGDirectDisplayID) -> (ok: Bool, isHardware: Bool) {
         ddc.switchInputSource(source, for: displayID)
+    }
+
+    // MARK: - Hardware DDC Sync & BetterDisplay-Grade Pro Controls
+
+    public func hardwareSnapshot(for displayID: CGDirectDisplayID) -> DDCHardwareSnapshot? {
+        ddc.hardwareSnapshot(for: displayID)
+    }
+
+    public func probeHardwareStateAsync(
+        for displayID: CGDirectDisplayID,
+        includeFineTuning: Bool = true,
+        completion: (@Sendable (DDCHardwareSnapshot?) -> Void)? = nil
+    ) {
+        ddc.probeHardwareStateAsync(for: displayID, includeFineTuning: includeFineTuning, completion: completion)
+    }
+
+    public func probeAllExternalDisplaysAsync(
+        includeFineTuning: Bool = false,
+        completion: (@Sendable ([CGDirectDisplayID: DDCHardwareSnapshot]) -> Void)? = nil
+    ) {
+        ddc.probeAllExternalDisplaysAsync(includeFineTuning: includeFineTuning, completion: completion)
+    }
+
+    public func isAudioMuted(for displayID: CGDirectDisplayID) -> Bool {
+        ddc.isAudioMuted(for: displayID)
+    }
+
+    @discardableResult
+    public func setAudioMute(_ muted: Bool, for displayID: CGDirectDisplayID) -> (ok: Bool, isHardware: Bool) {
+        ddc.setAudioMute(muted, for: displayID)
+    }
+
+    public func rgbGain(for displayID: CGDirectDisplayID) -> (r: Int, g: Int, b: Int) {
+        ddc.rgbGain(for: displayID)
+    }
+
+    @discardableResult
+    public func setRGBGain(r: Int, g: Int, b: Int, for displayID: CGDirectDisplayID) -> Bool {
+        ddc.setRGBGain(r: r, g: g, b: b, for: displayID)
+    }
+
+    public func sharpness(for displayID: CGDirectDisplayID) -> (current: Int, maximum: Int) {
+        ddc.sharpness(for: displayID)
+    }
+
+    @discardableResult
+    public func setSharpness(_ value: Int, for displayID: CGDirectDisplayID) -> Bool {
+        ddc.setSharpness(value, for: displayID)
+    }
+
+    public func colorPreset(for displayID: CGDirectDisplayID) -> UInt16? {
+        ddc.colorPreset(for: displayID)
+    }
+
+    @discardableResult
+    public func setColorPreset(_ preset: DDCColorPreset, for displayID: CGDirectDisplayID) -> Bool {
+        ddc.setColorPreset(preset, for: displayID)
+    }
+
+    @discardableResult
+    public func setMonitorStandby(_ standby: Bool, for displayID: CGDirectDisplayID) -> Bool {
+        ddc.setPowerMode(standby: standby, for: displayID)
+    }
+
+    @discardableResult
+    public func factoryReset(kind: DDCFactoryResetKind, for displayID: CGDirectDisplayID) -> Bool {
+        ddc.factoryReset(kind: kind, for: displayID)
+    }
+
+    public func readRawVCP(code: UInt8, for displayID: CGDirectDisplayID) -> DDCRawReadResult? {
+        ddc.readRawVCP(code: code, for: displayID)
+    }
+
+    @discardableResult
+    public func writeRawVCP(code: UInt8, value: UInt16, for displayID: CGDirectDisplayID) -> Bool {
+        ddc.writeRawVCP(code: code, value: value, for: displayID)
+    }
+
+    // MARK: - Main Display, Rotation, Mirroring, HDR, ColorSync ICC & Settings Protection
+
+    /// 지정 디스플레이를 (0, 0) 주 디스플레이로 이동할 때 전체 모니터의 상대 좌표를 보존해 계산한다.
+    public static func computeMainDisplayOrigins(
+        for nodes: [DisplayTopologyNode],
+        newMainID: CGDirectDisplayID
+    ) -> [CGDirectDisplayID: CGPoint] {
+        guard let target = nodes.first(where: { $0.id == newMainID }) else { return [:] }
+        var result: [CGDirectDisplayID: CGPoint] = [:]
+        for node in nodes {
+            result[node.id] = CGPoint(
+                x: (node.originX - target.originX).rounded(),
+                y: (node.originY - target.originY).rounded()
+            )
+        }
+        return result
+    }
+
+    @discardableResult
+    public func setAsMainDisplay(_ displayID: CGDirectDisplayID) -> Bool {
+        let nodes = topologySnapshot()
+        let origins = Self.computeMainDisplayOrigins(for: nodes, newMainID: displayID)
+        guard !origins.isEmpty else { return false }
+
+        var config: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&config) == .success, let cfg = config else { return false }
+        for (id, pt) in origins {
+            if CGConfigureDisplayOrigin(cfg, id, Int32(pt.x), Int32(pt.y)) != .success {
+                CGCancelDisplayConfiguration(cfg)
+                return false
+            }
+        }
+        return CGCompleteDisplayConfiguration(cfg, .permanently) == .success
+    }
+
+    public func currentRotationDegrees(for displayID: CGDirectDisplayID) -> Int {
+        Int(CGDisplayRotation(displayID).rounded())
+    }
+
+    public var isRotationSupported: Bool {
+        PrivateAPIGuards.shared.isDisplayRotationAvailable
+    }
+
+    @discardableResult
+    public func setRotation(_ degrees: Int, for displayID: CGDirectDisplayID) -> Bool {
+        PrivateAPIGuards.shared.setDisplayRotation(displayID: displayID, degrees: degrees)
+    }
+
+    @discardableResult
+    public func setMirroring(displayID: CGDirectDisplayID, masterID: CGDirectDisplayID?) -> Bool {
+        var config: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&config) == .success, let cfg = config else { return false }
+        let target = masterID ?? kCGNullDirectDisplay
+        guard CGConfigureDisplayMirrorOfDisplay(cfg, displayID, target) == .success else {
+            CGCancelDisplayConfiguration(cfg)
+            return false
+        }
+        return CGCompleteDisplayConfiguration(cfg, .permanently) == .success
+    }
+
+    public func supportsHDR(for displayID: CGDirectDisplayID) -> Bool {
+        PrivateAPIGuards.shared.supportsHDRMode(displayID: displayID)
+    }
+
+    public func isHDREnabled(for displayID: CGDirectDisplayID) -> Bool {
+        PrivateAPIGuards.shared.isHDRModeEnabled(displayID: displayID)
+    }
+
+    @discardableResult
+    public func setHDREnabled(_ enabled: Bool, for displayID: CGDirectDisplayID) -> Bool {
+        PrivateAPIGuards.shared.setHDRModeEnabled(displayID: displayID, enabled: enabled)
+    }
+
+    public func listColorProfiles() -> [ColorSyncProfileInfo] {
+        final class Collector {
+            var items: [ColorSyncProfileInfo] = []
+            var seen = Set<String>()
+        }
+        let box = Collector()
+        ColorSyncIterateInstalledProfiles({ dict, userInfo in
+            guard let userInfo,
+                  let d = dict as? [String: Any],
+                  let url = d["com.apple.ColorSync.ProfileURL"] as? URL,
+                  let cls = d["com.apple.ColorSync.ProfileClass"] as? String,
+                  let space = d["com.apple.ColorSync.ProfileColorSpace"] as? String,
+                  cls == "mntr",
+                  space == "RGB " else {
+                return true
+            }
+            let collector = Unmanaged<Collector>.fromOpaque(userInfo).takeUnretainedValue()
+            let path = url.path
+            guard !collector.seen.contains(path) else { return true }
+            collector.seen.insert(path)
+            let name = (d["com.apple.ColorSync.ProfileDescription"] as? String)
+                ?? url.deletingPathExtension().lastPathComponent
+            collector.items.append(ColorSyncProfileInfo(name: name, urlPath: path))
+            return true
+        }, nil, Unmanaged.passUnretained(box).toOpaque(), nil)
+
+        let preferredOrder = ["Display P3", "sRGB IEC61966-2.1", "Adobe RGB (1998)", "SMPTE RP 431-2-2007 DCI (P3)", "Rec. ITU-R BT.2020-1"]
+        return box.items.sorted { lhs, rhs in
+            let li = preferredOrder.firstIndex(of: lhs.name) ?? Int.max
+            let ri = preferredOrder.firstIndex(of: rhs.name) ?? Int.max
+            if li != ri { return li < ri }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    public func currentColorProfileURL(for displayID: CGDirectDisplayID) -> URL? {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue(),
+              let info = ColorSyncDeviceCopyDeviceInfo(
+                kColorSyncDisplayDeviceClass.takeUnretainedValue(),
+                uuid
+              )?.takeRetainedValue() as? [String: Any] else {
+            return nil
+        }
+        if let custom = info["CustomProfiles"] as? [String: Any],
+           let url = custom["1"] as? URL {
+            return url
+        }
+        if let factory = info["FactoryProfiles"] as? [String: Any],
+           let entry = factory["1"] as? [String: Any],
+           let url = entry["DeviceProfileURL"] as? URL {
+            return url
+        }
+        return nil
+    }
+
+    public func currentColorProfileName(for displayID: CGDirectDisplayID) -> String {
+        guard let url = currentColorProfileURL(for: displayID) else { return "Default" }
+        if let profile = ColorSyncProfileCreateWithURL(url as CFURL, nil)?.takeRetainedValue(),
+           let desc = ColorSyncProfileCopyDescriptionString(profile)?.takeRetainedValue() as String? {
+            return desc
+        }
+        return url.deletingPathExtension().lastPathComponent
+    }
+
+    /// `url == nil`이면 공장 기본 ColorSync 프로필로 복원한다.
+    @discardableResult
+    public func applyColorProfile(url: URL?, for displayID: CGDirectDisplayID) -> Bool {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
+            return false
+        }
+        let scope = kColorSyncDeviceDefaultProfileID.takeUnretainedValue() as String
+        let profileDict: CFDictionary
+        if let url {
+            profileDict = [scope: url as CFURL] as CFDictionary
+        } else {
+            profileDict = [scope: kCFNull as Any] as CFDictionary
+        }
+        return ColorSyncDeviceSetCustomProfiles(
+            kColorSyncDisplayDeviceClass.takeUnretainedValue(),
+            uuid,
+            profileDict
+        )
+    }
+
+    public func isProtectionLocked(for displayID: CGDirectDisplayID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return protectedSnapshots[displayID] != nil
+    }
+
+    public func setProtectionLock(_ enabled: Bool, for displayID: CGDirectDisplayID) {
+        if enabled {
+            if let node = topologySnapshot().first(where: { $0.id == displayID }) {
+                let snap = DisplayProfileItem(
+                    displayID: node.id,
+                    displayName: node.name,
+                    width: node.width,
+                    height: node.height,
+                    isHiDPI: node.isHiDPI,
+                    refreshRate: node.refreshRate,
+                    originX: Int(node.originX.rounded()),
+                    originY: Int(node.originY.rounded()),
+                    brightness: node.brightness,
+                    contrast: node.contrast,
+                    inputSource: node.activeInput
+                )
+                lock.lock()
+                protectedSnapshots[displayID] = snap
+                lock.unlock()
+            }
+        } else {
+            lock.lock()
+            protectedSnapshots.removeValue(forKey: displayID)
+            lock.unlock()
+        }
+    }
+
+    public func reapplyProtectedDisplays() {
+        lock.lock()
+        let items = Array(protectedSnapshots.values)
+        lock.unlock()
+        guard !items.isEmpty else { return }
+        let profile = DisplayEnvironmentProfile(name: "Protected", topologySignature: topologySignature(), items: items)
+        _ = applyProfile(profile)
     }
 
     // MARK: - HiDPI & Refresh Rate Modes
@@ -653,6 +984,7 @@ public final class DisplayBroker: @unchecked Sendable {
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.ddc.refreshAVServices()
+            self.reapplyProtectedDisplays()
             let nodes = self.topologySnapshot()
             self.lock.lock()
             let cb = self.onReconfiguration
@@ -936,6 +1268,21 @@ public final class DisplayBroker: @unchecked Sendable {
             let source = DisplayInputSource(rawValue: raw) ?? .usbC
             let res = switchInputSource(source, for: id)
             return ["ok": res.ok, "hardware": res.isHardware, "source": source.shortLabel]
+        case "display.set_main":
+            let id = UInt32(arguments["id"] ?? "") ?? CGMainDisplayID()
+            return ["ok": setAsMainDisplay(id), "id": Int(id)]
+        case "display.factory_reset":
+            let id = UInt32(arguments["id"] ?? "") ?? CGMainDisplayID()
+            let kindRaw = arguments["kind"] ?? "brightnessContrast"
+            let kind = DDCFactoryResetKind(rawValue: kindRaw) ?? .brightnessContrast
+            return ["ok": factoryReset(kind: kind, for: id), "id": Int(id), "kind": kind.rawValue]
+        case "display.raw_vcp_read":
+            let id = UInt32(arguments["id"] ?? "") ?? CGMainDisplayID()
+            let code = UInt8(arguments["code"] ?? "16") ?? 0x10
+            if let res = readRawVCP(code: code, for: id) {
+                return ["ok": true, "code": Int(res.code), "current": Int(res.current), "maximum": Int(res.maximum)]
+            }
+            return ["ok": false, "code": Int(code)]
         default:
             return ["error": "unknown_display_command", "command": command]
         }

@@ -363,6 +363,45 @@ public final class PluginHost: ObservableObject {
         refreshVaultAudit()
     }
 
+    /// 상주 코어 데몬이 UI 프로세스의 모듈 설치/삭제/일시정지 및 설정 변경을 Vault에서 실시간 동기화한다.
+    public func reloadInstalledStatesFromVault() {
+        let fm = FileManager.default
+        let modDirs = (try? fm.contentsOfDirectory(at: vault.modulesRootURL, includingPropertiesForKeys: nil)) ?? []
+        var diskIDs = Set<String>()
+
+        for dir in modDirs {
+            let manifestURL = dir.appendingPathComponent("modiv.manifest.json")
+            guard let mData = try? Data(contentsOf: manifestURL),
+                  let manifest = try? JSONDecoder().decode(ModivManifest.self, from: mData) else { continue }
+            diskIDs.insert(manifest.id)
+
+            let priorStateRaw = try? vault.getKV(pluginID: manifest.id, key: "state")
+            let wantRestricted = (priorStateRaw == PluginState.restricted.rawValue)
+
+            if manifest.runtimeKind == .nativeFlagship || FlagshipCatalog.isFlagship(manifest.id) {
+                let targetManifest = FlagshipCatalog.manifest(for: manifest.id) ?? manifest
+                if installedPlugins[manifest.id] == nil {
+                    _ = try? installFlagship(manifest: targetManifest, recordDownload: false)
+                } else if wantRestricted {
+                    installedPlugins[manifest.id]?.state = .restricted
+                    onFlagshipLifecycle?(manifest.id, .suspend)
+                } else {
+                    installedPlugins[manifest.id]?.state = .active
+                    onFlagshipLifecycle?(manifest.id, .activate)
+                }
+                if wantRestricted && installedPlugins[manifest.id]?.state == .active {
+                    toggleRestrictedMode(pluginID: manifest.id)
+                }
+            }
+        }
+
+        // UI에서 삭제(0-Byte Purge)된 모듈은 코어 데몬에서도 즉시 teardown
+        for existingID in Array(installedPlugins.keys) where !diskIDs.contains(existingID) {
+            onFlagshipLifecycle?(existingID, .teardown)
+            installedPlugins.removeValue(forKey: existingID)
+        }
+    }
+
     // MARK: - Language Switching (Instant Re-render, Zero Restart)
 
     public func setLanguage(_ newLanguage: AppLanguage) {

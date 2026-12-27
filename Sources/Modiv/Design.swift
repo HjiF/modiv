@@ -215,12 +215,110 @@ struct TapStyle: ButtonStyle {
     }
 }
 
+/// 팝오버·스크롤뷰·창 경계에서 절대 잘리지 않는 최상위 NSPanel 플로팅 툴팁 매니저.
+/// 커서와 화면 경계를 실측해 상단 여유가 부족하면 자동으로 아래쪽에 배치하고 좌우 화면 끝에서도 자동 클램핑한다.
+@MainActor
+final class FloatingTooltipManager {
+    static let shared = FloatingTooltipManager()
+
+    private var panel: NSPanel?
+    private var showTask: Task<Void, Never>?
+    private var activeOwnerID: UUID?
+
+    private init() {}
+
+    func scheduleShow(ownerID: UUID, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        showTask?.cancel()
+        activeOwnerID = ownerID
+        showTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled, let self, self.activeOwnerID == ownerID else { return }
+            self.present(text: trimmed)
+        }
+    }
+
+    func hide(ownerID: UUID? = nil) {
+        if let ownerID, activeOwnerID != ownerID { return }
+        showTask?.cancel()
+        showTask = nil
+        activeOwnerID = nil
+        panel?.orderOut(nil)
+    }
+
+    private func present(text: String) {
+        let font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        let textSize = (text as NSString).size(withAttributes: attrs)
+        let tipW = ceil(textSize.width) + 20
+        let tipH = ceil(textSize.height) + 10
+
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens.first
+        let vf = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+
+        // 기본은 커서 아래쪽(메뉴바·팝오버 상단에서도 절대 안 잘림), 하단 여유가 부족할 때만 커서 위쪽 배치
+        let gapBelow: CGFloat = 20
+        let gapAbove: CGFloat = 14
+        let preferBelowY = mouse.y - gapBelow - tipH
+        let preferAboveY = mouse.y + gapAbove
+        let y: CGFloat
+        if preferBelowY >= vf.minY + 8 {
+            y = preferBelowY
+        } else {
+            y = min(vf.maxY - tipH - 8, preferAboveY)
+        }
+        let rawX = mouse.x - tipW / 2.0
+        let x = max(vf.minX + 8, min(vf.maxX - tipW - 8, rawX))
+
+        let targetFrame = CGRect(x: x.rounded(), y: y.rounded(), width: tipW, height: tipH)
+
+        let p: NSPanel
+        if let existing = panel {
+            p = existing
+        } else {
+            let created = NSPanel(
+                contentRect: targetFrame,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            created.isOpaque = false
+            created.backgroundColor = .clear
+            created.hasShadow = true
+            created.ignoresMouseEvents = true
+            created.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 4)
+            created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+            panel = created
+            p = created
+        }
+
+        let content = Text(text)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(M.tint(0x0F172A).opacity(0.95), in: M.shape(8))
+
+        let hosting = NSHostingView(rootView: content)
+        hosting.frame = CGRect(origin: .zero, size: targetFrame.size)
+        p.contentView = hosting
+        p.setFrame(targetFrame, display: true)
+        p.orderFrontRegardless()
+    }
+}
+
 struct Tool: View {
     let name: String
     let title: String
     var selected = false
     var side: CGFloat = 30
     let action: () -> Void
+
+    @State private var tooltipOwnerID = UUID()
 
     init(_ name: String, _ title: String, selected: Bool = false, side: CGFloat = 30, action: @escaping () -> Void) {
         self.name = name
@@ -231,13 +329,25 @@ struct Tool: View {
     }
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            FloatingTooltipManager.shared.hide(ownerID: tooltipOwnerID)
+            action()
+        } label: {
             Glyph(name, side >= 28 ? 14 : 11.5)
                 .frame(width: side, height: side)
         }
         .buttonStyle(TapStyle(kind: selected ? .selected : .plain, radius: side * 0.32))
         .accessibilityLabel(title)
-        .help(title)
+        .onHover { hovering in
+            if hovering {
+                FloatingTooltipManager.shared.scheduleShow(ownerID: tooltipOwnerID, text: title)
+            } else {
+                FloatingTooltipManager.shared.hide(ownerID: tooltipOwnerID)
+            }
+        }
+        .onDisappear {
+            FloatingTooltipManager.shared.hide(ownerID: tooltipOwnerID)
+        }
     }
 }
 

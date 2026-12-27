@@ -242,6 +242,7 @@ public final class WindowBroker: @unchecked Sendable {
     private let lock = NSLock()
     private var _windowGapPx: Double = 8.0
     private var stashedRecords: [Int32: StashedWindowRecord] = [:]
+    private var preSnapFrames: [Int32: CGRect] = [:]
     private var workspaces: [WorkspaceSnapshot] = []
     private var appRules: [AppWindowRule] = []
     private var launchObserver: NSObjectProtocol?
@@ -393,7 +394,7 @@ public final class WindowBroker: @unchecked Sendable {
         return AXUIElementPerformAction(btn as! AXUIElement, kAXPressAction as CFString) == .success
     }
 
-    /// 22종 레이아웃 프리셋 + 커스텀 Gap 적용 즉시 스냅.
+    /// 22종 레이아웃 프리셋 + 커스텀 Gap 적용 즉시 스냅 (스냅 전 원본 크기 자동 백업 -> 언스냅/복원 지원).
     @discardableResult
     public func snapWindow(
         pid: Int32,
@@ -413,10 +414,71 @@ public final class WindowBroker: @unchecked Sendable {
             targetScreen = screenContainingWindow(windowElement) ?? NSScreen.main ?? screens.first
         }
         guard let screen = targetScreen else { return false }
+
+        // 최초 스냅 전 원본 크기를 보존해 언스냅(드래그 복원 / ⌃⌥⌫) 시 원래 크기로 되돌린다.
+        if let cur = readAXFrame(of: windowElement) {
+            lock.lock()
+            if preSnapFrames[pid] == nil {
+                preSnapFrames[pid] = cur
+            }
+            lock.unlock()
+        }
+
         let axVisible = axVisibleFrame(for: screen)
         let gap = gapOverride ?? CGFloat(windowGapPx)
         let rect = targetRect(for: preset, visibleBounds: axVisible, gap: gap)
         return applyAXFrame(rect, to: windowElement)
+    }
+
+    /// 현재 전면/특정 PID 창의 AX 프레임을 읽기 전용으로 조회한다(드래그-투-에지 감지용).
+    public func readFocusedWindowFrame(pid: Int32) -> CGRect? {
+        guard AXIsProcessTrusted(),
+              let win = resolveAXWindow(pid: pid, matchingTitle: nil) else {
+            return nil
+        }
+        return readAXFrame(of: win)
+    }
+
+    /// 스냅 이전의 원본 크기로 창을 복원한다 (`⌃⌥⌫` 또는 언스냅).
+    @discardableResult
+    public func restorePreSnapFrame(pid: Int32) -> Bool {
+        lock.lock()
+        let saved = preSnapFrames.removeValue(forKey: pid)
+        lock.unlock()
+        guard let saved, AXIsProcessTrusted(),
+              let win = resolveAXWindow(pid: pid, matchingTitle: nil) else {
+            return false
+        }
+        return applyAXFrame(saved, to: win)
+    }
+
+    /// 스냅되어 있던 창을 사용자가 다시 타이틀바로 드래그하기 시작할 때 원래 크기로 자연스럽게 언스냅한다.
+    @discardableResult
+    public func unsnapWindowOnDragIfNeeded(pid: Int32, cursorAX: CGPoint) -> Bool {
+        lock.lock()
+        guard let saved = preSnapFrames[pid] else {
+            lock.unlock()
+            return false
+        }
+        lock.unlock()
+        guard AXIsProcessTrusted(),
+              let win = resolveAXWindow(pid: pid, matchingTitle: nil),
+              let cur = readAXFrame(of: win) else {
+            return false
+        }
+        // 이미 원래 크기와 거의 같으면 불필요한 리사이즈 생략
+        if abs(cur.width - saved.width) < 12 && abs(cur.height - saved.height) < 12 {
+            lock.lock()
+            preSnapFrames.removeValue(forKey: pid)
+            lock.unlock()
+            return false
+        }
+        lock.lock()
+        preSnapFrames.removeValue(forKey: pid)
+        lock.unlock()
+        let restoredX = (cursorAX.x - saved.width * 0.5).rounded()
+        let restoredRect = CGRect(x: restoredX, y: cur.origin.y, width: saved.width, height: saved.height)
+        return applyAXFrame(restoredRect, to: win)
     }
 
     // MARK: - Next / Previous Monitor Move (Ratio-Preserving)

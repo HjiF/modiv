@@ -140,12 +140,9 @@ struct DialogJumpStudioView: View {
                                         appState.showToast(isKo ? "\(fav.name) 폴더 열기 완료" : "Opened \(fav.name)")
                                     }
                                 }
-                                Button {
+                                Tool("trash", isKo ? "즐겨찾기 삭제" : "Remove Favorite", side: 24) {
                                     update { $0.favorites.removeAll { $0.id == fav.id } }
-                                } label: {
-                                    Glyph("trash", 11).foregroundStyle(M.sub)
                                 }
-                                .buttonStyle(.plain)
                             }
                             .padding(10)
                             .background(M.over, in: M.shape(10))

@@ -21,18 +21,27 @@ struct HomeView: View {
     @State private var resizingID: String?
     @State private var resizePreviewSize: BentoWidgetSize?
     @State private var hoveredGripID: String?
+    private let skipLiveTask: Bool
 
     init(
         host: PluginHost,
         appState: ModivAppState,
         availableWidth: CGFloat = 1000,
         initialStore: HomeBentoStore? = nil,
+        initialLive: HomeLiveSnapshot? = nil,
         onOpenPalette: @escaping () -> Void = {}
     ) {
         self.host = host
         self.appState = appState
         self.availableWidth = availableWidth
         self._store = StateObject(wrappedValue: initialStore ?? HomeBentoStore())
+        if let initialLive {
+            self._live = State(initialValue: initialLive)
+            self.skipLiveTask = true
+        } else {
+            self._live = State(initialValue: HomeLiveCache.snapshot)
+            self.skipLiveTask = false
+        }
         self.onOpenPalette = onOpenPalette
     }
 
@@ -58,13 +67,20 @@ struct HomeView: View {
             }
 
             ScrollView(.vertical, showsIndicators: false) {
-                BentoGridLayout(spacing: 12, rowUnitHeight: 118, compactStripHeight: 56, autoFit: store.autoFit) {
+                BentoGridLayout(
+                    spacing: BentoGridLayout.defaultSpacing,
+                    rowUnitHeight: BentoGridLayout.defaultRowUnitHeight,
+                    compactStripHeight: BentoGridLayout.defaultCompactStripHeight,
+                    autoFit: store.autoFit
+                ) {
                     ForEach(store.items) { item in
                         let effective = spans[item.id] ?? (min(columns, item.size.colSpan), item.size.rowSpan)
+                        let tileHeight = BentoGridLayout.exactTileHeight(for: item, spanRows: effective.rows)
                         bentoTileContainer(
                             item: item,
                             spanCols: effective.cols,
                             spanRows: effective.rows,
+                            tileHeight: tileHeight,
                             columns: columns,
                             cellWidth: cellW
                         )
@@ -93,6 +109,7 @@ struct HomeView: View {
             store.bind(vault: host.vault)
         }
         .task {
+            guard !skipLiveTask else { return }
             await sampleLiveAsync(includeSecondary: true)
             var tick = 0
             while !Task.isCancelled {
@@ -111,6 +128,7 @@ struct HomeView: View {
         item: DashboardWidgetItem,
         spanCols: Int,
         spanRows: Int,
+        tileHeight: CGFloat,
         columns: Int,
         cellWidth: CGFloat
     ) -> some View {
@@ -121,38 +139,39 @@ struct HomeView: View {
 
         ZStack(alignment: .topLeading) {
             // LAYER 1: 카드 본문
-            // - 일반 모드 및 studioDock은 100% 클릭 가능(편집 완료 버튼 항시 동작), .draggable 미부착
-            // - 편집 모드 일반 카드는 살짝 디밍 + .draggable을 본문 레이어에만 격리 적용
+            // - 모든 카드는 exact tileHeight로 0.0px 정밀 고정되어 인접 카드와 1px 어긋남 없이 정렬됨
             if isEditableCard {
-                widgetBody(item: item, spanCols: spanCols, spanRows: spanRows)
-                    .scaleEffect(spanRows >= 2 ? 0.87 : 0.82, anchor: .bottom)
-                    .opacity(0.38)
+                widgetBody(item: item, spanCols: spanCols, spanRows: spanRows, tileHeight: tileHeight)
                     .allowsHitTesting(false)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .scaleEffect(spanRows >= 2 ? 0.92 : 0.86, anchor: .bottom)
+                    .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight)
                     .background(M.card, in: M.shape(18))
                     .clipShape(M.shape(18))
-                    .overlay(alignment: .top) {
-                        LinearGradient(
-                            colors: [M.card, M.card.opacity(0.92), Color.clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 36)
-                        .clipShape(M.shape(18))
-                        .allowsHitTesting(false)
-                    }
                     .overlay(
                         M.shape(18)
-                            .fill(isDropTarget ? M.accent.opacity(0.22) : M.accent.opacity(0.04))
+                            .fill(isDropTarget ? M.accent.opacity(0.14) : Color.clear)
                             .allowsHitTesting(false)
                     )
+                    .overlay(
+                        M.shape(18)
+                            .stroke(
+                                isDropTarget ? M.accent : M.accent.opacity(0.45),
+                                style: StrokeStyle(
+                                    lineWidth: isDropTarget ? 2.2 : 1.35,
+                                    dash: isDropTarget ? [] : [5, 4]
+                                )
+                            )
+                            .allowsHitTesting(false)
+                    )
+                    .shadow(color: Color.black.opacity(0.12), radius: 10, y: 4)
                     .contentShape(M.shape(18))
                     .draggable(item.id) {
                         dragPreviewPill(for: item)
                     }
             } else {
-                widgetBody(item: item, spanCols: spanCols, spanRows: spanRows)
+                widgetBody(item: item, spanCols: spanCols, spanRows: spanRows, tileHeight: tileHeight)
                     .allowsHitTesting(true)
+                    .trackBentoTileFrame(item.id, in: store)
             }
 
             // LAYER 2: 편집 모드 전용 상단 컨트롤 바 (.draggable 외부 형제 -> 원클릭 즉시 반응, 카드 본문 텍스트와 겹침 없음)
@@ -187,7 +206,7 @@ struct HomeView: View {
                                         dx: dx,
                                         dy: dy,
                                         cellWidth: cellWidth,
-                                        cellHeight: 118,
+                                        cellHeight: BentoGridLayout.defaultRowUnitHeight,
                                         columns: columns,
                                         allowed: item.kind.allowedSizes
                                     )
@@ -201,7 +220,7 @@ struct HomeView: View {
                                         dx: dx,
                                         dy: dy,
                                         cellWidth: cellWidth,
-                                        cellHeight: 118,
+                                        cellHeight: BentoGridLayout.defaultRowUnitHeight,
                                         columns: columns,
                                         allowed: item.kind.allowedSizes
                                     )
@@ -228,13 +247,14 @@ struct HomeView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight, alignment: .topLeading)
         // LAYER 4: 드래그 리사이즈 중 실시간 목표 크기 고스트 미리보기 (.overlay로 레이아웃 점프 완전 방지)
         .overlay(alignment: .topLeading) {
             if isResizing, let preview = resizePreviewSize {
                 let pCols = min(columns, preview.colSpan)
                 let pRows = preview.rowSpan
-                let targetW = CGFloat(pCols) * cellWidth + CGFloat(max(0, pCols - 1)) * 12
-                let targetH = CGFloat(pRows) * 118 + CGFloat(max(0, pRows - 1)) * 12
+                let targetW = CGFloat(pCols) * cellWidth + CGFloat(max(0, pCols - 1)) * BentoGridLayout.defaultSpacing
+                let targetH = CGFloat(pRows) * BentoGridLayout.defaultRowUnitHeight + CGFloat(max(0, pRows - 1)) * BentoGridLayout.defaultSpacing
 
                 ZStack {
                     M.shape(18)
@@ -321,11 +341,12 @@ struct HomeView: View {
         }
     }
 
-    private func widgetBody(item: DashboardWidgetItem, spanCols: Int, spanRows: Int) -> some View {
+    private func widgetBody(item: DashboardWidgetItem, spanCols: Int, spanRows: Int, tileHeight: CGFloat) -> some View {
         HomeBentoWidgetContent(
             item: item,
             spanCols: spanCols,
             spanRows: spanRows,
+            tileHeight: tileHeight,
             live: live,
             host: host,
             appState: appState,
@@ -345,18 +366,17 @@ struct HomeView: View {
 
         return HStack(spacing: 5) {
             // 좌측: 드래그 이동 안내 핸들 (hitTesting 비활성으로 드래그 이벤트가 하위 .draggable로 자연 통과)
-            HStack(spacing: 4) {
-                Glyph("line.3.horizontal", 9.5)
+            HStack(spacing: 5) {
+                Glyph("line.3.horizontal", 10)
                     .foregroundStyle(M.accent)
-                Text(item.kind.title(isKo: isKo))
-                    .font(.system(size: 10.5, weight: .semibold))
+                Text(item.kind.title(lang: appState.lang))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(M.ink)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 22)
-            .background(M.card.opacity(0.95), in: Capsule())
-            .shadow(color: Color.black.opacity(0.10), radius: 3, y: 1)
+            .padding(.horizontal, 9)
+            .frame(height: 23)
+            .background(M.over, in: Capsule())
             .allowsHitTesting(false)
 
             Spacer(minLength: 4)
@@ -381,8 +401,7 @@ struct HomeView: View {
                     }
                 }
                 .padding(2)
-                .background(M.card.opacity(0.95), in: Capsule())
-                .shadow(color: Color.black.opacity(0.10), radius: 3, y: 1)
+                .background(M.over, in: Capsule())
             } else {
                 BentoDirectButton(id: "bento.sizeCycle.\(item.id)") {
                     withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
@@ -410,8 +429,7 @@ struct HomeView: View {
                     Glyph("xmark", 9)
                         .foregroundStyle(hovered ? .white : M.danger)
                         .frame(width: 22, height: 22)
-                        .background(hovered ? M.danger : M.card.opacity(0.95), in: Circle())
-                        .shadow(color: Color.black.opacity(0.10), radius: 3, y: 1)
+                        .background(hovered ? M.danger : M.over, in: Circle())
                 }
                 .help(isKo ? "위젯 숨기기" : "Remove widget")
             }
@@ -441,7 +459,7 @@ struct HomeView: View {
     private var editToolbar: some View {
         HStack(spacing: 8) {
             Glyph("slider.horizontal.3", 13).foregroundStyle(M.accent)
-            Text(isKo ? "카드 드래그로 이동 · 칩 클릭 또는 우하단 드래그로 크기 조절" : "Drag to move · Click size chip or drag corner to resize")
+            Text(appState.t("home.edit_hint"))
                 .font(M.Fonts.label)
                 .foregroundStyle(M.ink)
                 .lineLimit(1)
@@ -457,9 +475,9 @@ struct HomeView: View {
                             }
                         } label: {
                             if store.contains(kind) {
-                                Label(kind.title(isKo: isKo), systemImage: "checkmark")
+                                Label(kind.title(lang: appState.lang), systemImage: "checkmark")
                             } else {
-                                Label(kind.title(isKo: isKo), systemImage: kind.iconSymbol)
+                                Label(kind.title(lang: appState.lang), systemImage: kind.iconSymbol)
                             }
                         }
                     }
@@ -467,7 +485,7 @@ struct HomeView: View {
             } label: {
                 HStack(spacing: 5) {
                     Glyph("plus", 11.5)
-                    Text(isKo ? "위젯" : "Widgets")
+                    Text(appState.t("home.widgets"))
                         .font(M.Fonts.label)
                         .fontWeight(.semibold)
                 }
@@ -482,7 +500,7 @@ struct HomeView: View {
 
             Menu {
                 ForEach(BentoLayoutPreset.allCases) { preset in
-                    Button(preset.title(isKo: isKo)) {
+                    Button(preset.title(lang: appState.lang)) {
                         withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                             store.applyPreset(preset)
                         }
@@ -491,7 +509,7 @@ struct HomeView: View {
             } label: {
                 HStack(spacing: 5) {
                     Glyph("rectangle.3.group", 11.5)
-                    Text(isKo ? "프리셋" : "Presets")
+                    Text(appState.t("home.presets"))
                         .font(M.Fonts.label)
                         .fontWeight(.medium)
                 }
@@ -511,7 +529,7 @@ struct HomeView: View {
             } label: {
                 HStack(spacing: 4) {
                     Glyph("rectangle.arrowtriangle.2.outward", 11)
-                    Text(isKo ? "자동 맞춤" : "Auto-Fit")
+                    Text(appState.t("home.autofit"))
                         .font(M.Fonts.label)
                         .fontWeight(.medium)
                 }
@@ -522,7 +540,7 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
 
-            Tool("arrow.counterclockwise", isKo ? "기본 배치로 초기화" : "Reset Layout", side: 28) {
+            Tool("arrow.counterclockwise", appState.t("home.reset_layout"), side: 28) {
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                     store.resetDefault()
                 }
@@ -537,7 +555,7 @@ struct HomeView: View {
             } label: { hovered, pressed in
                 HStack(spacing: 6) {
                     Glyph("checkmark", 12.5)
-                    Text(isKo ? "편집 완료" : "Done")
+                    Text(appState.t("home.edit_done"))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .font(M.Fonts.label)
@@ -570,6 +588,7 @@ struct HomeView: View {
         let res = NativeBrokerHub.shared.system.toggle(key: "keep_awake", value: !live.keepAwake)
         live.keepAwake = (res["value"] as? Bool) ?? !live.keepAwake
         HomeLiveCache.snapshot.keepAwake = live.keepAwake
+        PowerViewModel.shared.refreshSnapshotAsync()
     }
 
     private func toggleHideDesktop() {

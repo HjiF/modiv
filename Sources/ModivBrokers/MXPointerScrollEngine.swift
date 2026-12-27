@@ -1,9 +1,11 @@
 import AppKit
 import CoreGraphics
+import CoreVideo
 import Darwin
 import Foundation
 import IOKit
 import IOKit.hidsystem
+import QuartzCore
 
 // MARK: - Pointer Curve, Scroll Mode & Action Models
 
@@ -52,16 +54,16 @@ public enum MXScrollEngineMode: String, Codable, CaseIterable, Sendable, Identif
 
     public var titleKo: String {
         switch self {
-        case .logiSmooth: return "Logi 매칭 스무스 (120Hz)"
-        case .hiresRaw: return "하드웨어 HiRes 직결"
+        case .hiresRaw: return "네이티브 직결 (꺼짐과 100% 동일 · 0ms)"
+        case .logiSmooth: return "소프트웨어 관성 스무딩 (120Hz VSync)"
         case .crispLines: return "정밀 고정 줄 단위"
         }
     }
 
     public var titleEn: String {
         switch self {
-        case .logiSmooth: return "Logi Smooth (120Hz)"
-        case .hiresRaw: return "Hardware HiRes Direct"
+        case .hiresRaw: return "Native Pass-Through (0ms Direct)"
+        case .logiSmooth: return "Software Smooth (120Hz VSync)"
         case .crispLines: return "Crisp Fixed Lines"
         }
     }
@@ -306,6 +308,7 @@ public struct MXMouseSettings: Codable, Sendable, Equatable {
     // Scroll Feel Calibration
     public var scrollEngineMode: MXScrollEngineMode
     public var scrollSpeedMultiplier: Double
+    public var lowSpeedScrollBoost: Double
     public var scrollSmoothness: Double
     public var invertVerticalWheel: Bool
     public var invertHorizontalWheel: Bool
@@ -339,8 +342,9 @@ public struct MXMouseSettings: Codable, Sendable, Equatable {
         macOSPointerScaling: Double = 1.5,
         customAccelSlope: Double = 0.45,
         customAccelThreshold: Double = 4.0,
-        scrollEngineMode: MXScrollEngineMode = .logiSmooth,
-        scrollSpeedMultiplier: Double = 0.70,
+        scrollEngineMode: MXScrollEngineMode = .hiresRaw,
+        scrollSpeedMultiplier: Double = 0.50,
+        lowSpeedScrollBoost: Double = 1.6,
         scrollSmoothness: Double = 0.48,
         invertVerticalWheel: Bool = false,
         invertHorizontalWheel: Bool = false,
@@ -371,6 +375,7 @@ public struct MXMouseSettings: Codable, Sendable, Equatable {
         self.customAccelThreshold = customAccelThreshold
         self.scrollEngineMode = scrollEngineMode
         self.scrollSpeedMultiplier = scrollSpeedMultiplier
+        self.lowSpeedScrollBoost = lowSpeedScrollBoost
         self.scrollSmoothness = scrollSmoothness
         self.invertVerticalWheel = invertVerticalWheel
         self.invertHorizontalWheel = invertHorizontalWheel
@@ -391,7 +396,7 @@ public struct MXMouseSettings: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case hardwareControlEnabled, hardwareDPI, wheelPhysicalMode, smartShiftEnabled, smartShiftSensitivity, smartShiftTorque, hiResWheelEnabled
         case pointerCurveMode, pointerSpeedGain, macOSPointerScaling, customAccelSlope, customAccelThreshold
-        case scrollEngineMode, scrollSpeedMultiplier, scrollSmoothness, invertVerticalWheel, invertHorizontalWheel, crispLinesPerNotch, thumbWheelSpeed, thumbWheelRole
+        case scrollEngineMode, scrollSpeedMultiplier, lowSpeedScrollBoost, scrollSmoothness, invertVerticalWheel, invertHorizontalWheel, crispLinesPerNotch, thumbWheelSpeed, thumbWheelRole
         case divertThumbGesture, middleAction, backAction, forwardAction, modeShiftAction, tiltLeftAction, tiltRightAction, thumbGestures, appProfiles
     }
 
@@ -412,6 +417,7 @@ public struct MXMouseSettings: Codable, Sendable, Equatable {
         self.customAccelThreshold = try c.decodeIfPresent(Double.self, forKey: .customAccelThreshold) ?? d.customAccelThreshold
         self.scrollEngineMode = try c.decodeIfPresent(MXScrollEngineMode.self, forKey: .scrollEngineMode) ?? d.scrollEngineMode
         self.scrollSpeedMultiplier = try c.decodeIfPresent(Double.self, forKey: .scrollSpeedMultiplier) ?? d.scrollSpeedMultiplier
+        self.lowSpeedScrollBoost = try c.decodeIfPresent(Double.self, forKey: .lowSpeedScrollBoost) ?? d.lowSpeedScrollBoost
         self.scrollSmoothness = try c.decodeIfPresent(Double.self, forKey: .scrollSmoothness) ?? d.scrollSmoothness
         self.invertVerticalWheel = try c.decodeIfPresent(Bool.self, forKey: .invertVerticalWheel) ?? d.invertVerticalWheel
         self.invertHorizontalWheel = try c.decodeIfPresent(Bool.self, forKey: .invertHorizontalWheel) ?? d.invertHorizontalWheel
@@ -521,12 +527,37 @@ public struct MXPointerCurveProcessor: Sendable, Equatable {
 public struct MXMagSpeedScrollState: Sendable, Equatable {
     public var velocityY: Double = 0
     public var velocityX: Double = 0
+    public var accumY: Double = 0
+    public var accumX: Double = 0
     public var consecutiveTicks: Int = 0
     public var lastImpulseTime: TimeInterval = 0
 
     public init() {}
 
+    /// Logi Options+ UI 0~100% (0.05...1.00) 스케일을 실제 이동 배율로 변환한다.
+    /// - 50% (0.50) = 1.0x (macOS 원본·꺼짐 상태와 100% 동일 속도)
+    /// - 70% (0.70) = 1.60x (Logi Options+ 70% 기본 쾌적 속도)
+    /// - 100% (1.00) = 2.50x (고속 스크롤)
+    /// - 5% (0.05) = 0.415x (초정밀 저속)
+    public static func logiScrollPercentToGain(_ uiPercent: Double) -> Double {
+        let clamped = max(0.05, min(2.0, uiPercent))
+        if clamped <= 0.50 {
+            return 0.35 + (clamped / 0.50) * 0.65
+        }
+        return 1.0 + (clamped - 0.50) * 3.0
+    }
+
+    /// 천천히 1칸씩 굴릴 때(dt >= 90ms)만 이동량을 증폭하고, 빠르게 굴릴 때(dt <= 30ms)는 기존 고속 체감을 100% 유지한다.
+    public static func lowSpeedBoostMultiplier(dt: TimeInterval, boost: Double) -> Double {
+        let clampedBoost = max(1.0, min(10.0, boost))
+        guard clampedBoost > 1.01 else { return 1.0 }
+        let t = max(0.0, min(1.0, (dt - 0.030) / 0.060))
+        let smooth = t * t * (3.0 - 2.0 * t)
+        return 1.0 + (clampedBoost - 1.0) * smooth
+    }
+
     /// 외장 MX 휠 틱을 주입하고 MagSpeed 고속 회전 가속과 역방향 즉각 제동을 계산한다.
+    /// 물리 적분 보존(∫ v0·e^(-t/τ) dt = v0·τ)으로 50%에서 원본 대비 정확히 1.0x 이동 거리를 보장한다.
     public mutating func injectWheelTick(
         deltaY: Double,
         deltaX: Double,
@@ -535,7 +566,6 @@ public struct MXMagSpeedScrollState: Sendable, Equatable {
         smoothness: Double,
         isHiRes: Bool
     ) {
-        let clampedSpeed = max(0.3, min(4.0, speedMultiplier))
         let dt = now - lastImpulseTime
         if dt > 0 && dt < 0.085 {
             consecutiveTicks = min(14, consecutiveTicks + 1)
@@ -547,41 +577,52 @@ public struct MXMagSpeedScrollState: Sendable, Equatable {
         // 방향 급반전 시 90% 즉각 제동 -> 묵직한 관성 밀림(syrup feel) 제거
         if (velocityY > 0 && deltaY < 0) || (velocityY < 0 && deltaY > 0) {
             velocityY *= 0.10
+            accumY = 0
             consecutiveTicks = 0
         }
         if (velocityX > 0 && deltaX < 0) || (velocityX < 0 && deltaX > 0) {
             velocityX *= 0.10
+            accumX = 0
         }
 
-        // MagSpeed 고속 프리 스핀 감지 시 부드러운 비선형 가속 부스트 (Logi Options+ UI 0~100% 스케일 정합)
-        // 50%(0.50) = 1.0x 기준, 70%(0.70) = 1.32x, 100%(1.0) = 2.0x (지수 감각 곡선)
-        let flickBoost = 1.0 + min(2.4, Double(consecutiveTicks) * 0.16)
-        let normalizedUI = max(0.05, min(2.0, clampedSpeed))
-        let expGain = normalizedUI <= 1.0
-            ? pow(2.0, (normalizedUI - 0.5) * 2.0)
-            : 2.0 * normalizedUI
-        let baseGain = isHiRes ? 30.0 : 120.0
-        let smoothCompensation = 0.80 + max(0.0, min(1.0, smoothness)) * 0.28
-        let impulse = baseGain * expGain * flickBoost * smoothCompensation
+        // 적분 보존: 총 이동 픽셀 = deltaPx * gain * flickBoost -> 초기 속도 = 총 이동 픽셀 / tau
+        let clampedSmooth = max(0.05, min(0.95, smoothness))
+        let tau = 0.055 + clampedSmooth * 0.11
+        let gain = Self.logiScrollPercentToGain(speedMultiplier)
+        let flickBoost = 1.0 + min(2.0, Double(consecutiveTicks) * 0.14)
+        let pxPerUnit = isHiRes ? 12.0 : 42.0
+        let impulse = (pxPerUnit * gain * flickBoost) / tau
 
-        velocityY = max(-7200, min(7200, velocityY + deltaY * impulse))
-        velocityX = max(-5500, min(5500, velocityX + deltaX * impulse))
+        velocityY = max(-14_000, min(14_000, velocityY + deltaY * impulse))
+        velocityX = max(-9_000, min(9_000, velocityX + deltaX * impulse))
     }
 
+    /// 디스플레이 주사율(60Hz / 120Hz ProMotion / 144Hz / 240Hz)에 독립적인 지수 감쇠 + 무손실 서브픽셀 누적기.
     public mutating func step(dt: Double, smoothness: Double) -> (emitY: Double, emitX: Double, active: Bool) {
         let clampedDt = max(0.002, min(0.033, dt))
         let clampedSmooth = max(0.05, min(0.95, smoothness))
-        // smoothness 0.48 -> frame decay ~0.826 (Logi Options+ 특유의 즉답·정확한 브레이크감)
-        let friction = 0.74 + clampedSmooth * 0.18
+        let tau = 0.055 + clampedSmooth * 0.11
+        let decay = exp(-clampedDt / tau)
 
-        let emitY = velocityY * clampedDt
-        let emitX = velocityX * clampedDt
-        let decay = pow(friction, clampedDt * 120.0)
+        accumY += velocityY * clampedDt
+        accumX += velocityX * clampedDt
+
+        let emitY = accumY.rounded(.towardZero)
+        let emitX = accumX.rounded(.towardZero)
+        accumY -= emitY
+        accumX -= emitX
+
         velocityY *= decay
         velocityX *= decay
 
-        if abs(velocityY) < 16.0 { velocityY = 0 }
-        if abs(velocityX) < 16.0 { velocityX = 0 }
+        if abs(velocityY) < 10.0 {
+            velocityY = 0
+            if abs(accumY) < 0.5 { accumY = 0 }
+        }
+        if abs(velocityX) < 10.0 {
+            velocityX = 0
+            if abs(accumX) < 0.5 { accumX = 0 }
+        }
         return (emitY, emitX, velocityY != 0 || velocityX != 0)
     }
 }
@@ -670,7 +711,13 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
     private var thumbAccumulator: Int = 0
 
     private var eventTapToken: GlobalEventTapHub.SubscriptionToken?
+    private var currentEventTapMask: CGEventMask = 0
     private var scrollTimer: DispatchSourceTimer?
+    private var displayLink: CVDisplayLink?
+    private var lastScrollFrameTime: CFTimeInterval = 0
+    private var lastWheelEventTime: TimeInterval = 0
+    private var cachedFrontmostBundleID: String?
+    private var workspaceObserver: NSObjectProtocol?
     private let scrollQueue = DispatchQueue(label: "app.ezbuilder.modiv.mxmouse.scroll", qos: .userInteractive)
     private var currentHostSlot: Int = 1
     private var processedEventsCount: UInt64 = 0
@@ -728,9 +775,12 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
 
     public func updateSettings(_ mutate: (inout MXMouseSettings) -> Void, syncHardware: Bool = true, applySystemPointer: Bool = false) {
         lock.lock()
-        let prevScaling = settings.macOSPointerScaling
         let prevCurve = settings.pointerCurveMode
         mutate(&settings)
+        // SmartShift가 켜지면 물리 모드도 반드시 래칫(.ratchet)으로 정합한다.
+        if settings.smartShiftEnabled {
+            settings.wheelPhysicalMode = .ratchet
+        }
         let copy = settings
         let persist = onPersistSettings
         let stateCB = onHardwareStateChanged
@@ -740,9 +790,9 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
            let json = String(data: data, encoding: .utf8) {
             persist?(json)
         }
-        // 사용자가 명시적으로 가속 슬라이더를 바꾸거나 무가속(-1.0)을 켜는 경우에만 macOS 커널 가속을 수정.
-        // Logi Options+와 동일하게 logiExact/macosNative 기본 상태에서는 macOS 26 장치별 포인터 가속 커브를 절대 건드리지 않는다!
-        if applySystemPointer || copy.macOSPointerScaling != prevScaling || copy.pointerCurveMode != prevCurve {
+        // 사용자가 명시적으로 가속 슬라이더를 바꾸거나 무가속(.linearZeroAccel)을 선택할 때만 macOS 커널 가속을 수정.
+        // activate/start/import/resume 시에는 커널 포인터 가속을 단 1비트도 건드리지 않는다!
+        if applySystemPointer || (copy.pointerCurveMode == .linearZeroAccel && prevCurve != .linearZeroAccel) {
             _ = applySystemPointerScaling(for: copy, forceWrite: applySystemPointer)
         }
         // Logi 공존 상태 변경 여부(Options+ 종료 시 자동 단독 전환)를 포함해 EventTap 마스크를 안전 갱신
@@ -763,19 +813,19 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
             return nil
         }
 
-        let targetDPI = snap.dpi
-        let coexisting = isCoexistingWithLogiOptions(forceRefresh: true)
-        let kernelWasCorrupted = Self.readLiveKernelMouseAcceleration().map { abs($0 - snap.macOSPointerScaling) > 0.02 } ?? false
+        // 현재 실기기 칩셋의 라이브 DPI를 우선 읽어 그대로 보존(임의 덮어쓰기 원천 차단)
+        let liveSiliconDPI = hid.isChannelOpen ? hid.readHardwareDPI() : nil
+        let targetDPI = liveSiliconDPI ?? snap.dpi
 
         updateSettings({ s in
             s.hardwareDPI = targetDPI
             s.macOSPointerScaling = snap.macOSPointerScaling
             s.pointerCurveMode = .logiExact
             s.pointerSpeedGain = 1.0
-            s.hiResWheelEnabled = false // MX Master 3 실기기 0x2121 기본값(0x00)과 1:1 일치
+            s.hiResWheelEnabled = false
             s.invertVerticalWheel = !snap.wheelDirectionStandard
             s.invertHorizontalWheel = !snap.thumbWheelDirectionStandard
-            s.scrollEngineMode = snap.smoothScrollEnabled ? .logiSmooth : .hiresRaw
+            s.scrollEngineMode = .hiresRaw
             s.scrollSpeedMultiplier = max(0.05, min(1.0, snap.scrollSpeedNormalized))
             s.scrollSmoothness = snap.smoothScrollEnabled ? 0.48 : 0.15
             s.thumbWheelSpeed = max(0.05, min(1.0, snap.thumbWheelSpeedNormalized))
@@ -806,18 +856,7 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
                     thresholdPx: 48
                 )
             }
-        }, syncHardware: !coexisting, applySystemPointer: kernelWasCorrupted)
-
-        // 사용자가 명시적으로 복제를 누르거나 구버전 오류를 치유할 때는 칩셋 DPI(0x2201)와 SmartShift(0x2110)도 정확히 일치시킨다.
-        if forceRestoreHardwareDPI && coexisting && hid.isChannelOpen {
-            _ = hid.setHardwareDPI(targetDPI)
-            _ = hid.setSmartShift(
-                wheelMode: snap.wheelPhysicalMode,
-                enabled: snap.smartShiftEnabled,
-                sensitivity: snap.smartShiftSensitivity,
-                torque: 55
-            )
-        }
+        }, syncHardware: false, applySystemPointer: false)
 
         return snap
     }
@@ -910,28 +949,51 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
     // MARK: - Start / Stop / Hardware Sync
 
     private static func eventMask(for cfg: MXMouseSettings, coexistingWithLogi: Bool) -> CGEventMask {
-        // Logi Options+가 실행 중일 때는 CGEventTap을 단 1개도 등록하지 않는다!
-        // (WindowServer Mach IPC 왕복 0회 -> 포인터·휠 체감이 모듈 끄기 상태와 물리적으로 100% 동일)
-        if coexistingWithLogi {
-            return 0
+        var events: [CGEventType] = []
+        if !coexistingWithLogi {
+            events.append(.otherMouseDown)
         }
-        var events: [CGEventType] = [.scrollWheel, .otherMouseDown]
+        // 사용자가 스크롤 속도(!=50%)·모드(120Hz 스무딩/고정 줄)·반전·엄지 휠을 설정한 경우
+        // Logi 백그라운드 에이전트 유무와 무관하게 실시간으로 즉시 적용한다!
+        // 반대로 네이티브 직결(.hiresRaw) + 50%(1.0x) + 비반전 + 기본 가로 휠일 때는 탭 자체를 등록하지 않는다(0ms 직결).
+        let hasAppScrollOverride = cfg.appProfiles.contains {
+            $0.enabled && ($0.scrollMode != nil || $0.scrollSpeedMultiplier != nil || $0.thumbWheelRole != .horizontalScroll)
+        }
+        let scrollGain = MXMagSpeedScrollState.logiScrollPercentToGain(cfg.scrollSpeedMultiplier)
+        let needsScrollTap = (cfg.scrollEngineMode != .hiresRaw)
+            || cfg.invertVerticalWheel
+            || cfg.invertHorizontalWheel
+            || abs(scrollGain - 1.0) >= 0.02
+            || abs(cfg.lowSpeedScrollBoost - 1.0) >= 0.05
+            || cfg.thumbWheelRole != .horizontalScroll
+            || hasAppScrollOverride
+        if needsScrollTap {
+            events.append(.scrollWheel)
+        }
         // 단독 구동 시에도 logiExact/macosNative 기본 상태에서는 mouseMoved/Dragged를 아예 가로채지 않는다(0ms 지연 · 커널 가속 100% 보존).
-        let needsPointerTransform = (cfg.pointerCurveMode == .linearZeroAccel || cfg.pointerCurveMode == .customCurve)
+        let needsPointerTransform = !coexistingWithLogi && (
+            (cfg.pointerCurveMode == .linearZeroAccel || cfg.pointerCurveMode == .customCurve)
             || (cfg.pointerCurveMode == .logiExact && abs(cfg.pointerSpeedGain - 1.0) >= 0.01)
+        )
         if needsPointerTransform {
             events.append(contentsOf: [.mouseMoved, .leftMouseDragged, .rightMouseDragged])
         }
-        return GlobalEventTapHub.mask(for: events)
+        return events.isEmpty ? 0 : GlobalEventTapHub.mask(for: events)
     }
 
     private func refreshEventTapMaskIfNeeded(for cfg: MXMouseSettings, forceCoexistCheck: Bool = false) {
         let coexisting = isCoexistingWithLogiOptions(forceRefresh: forceCoexistCheck)
         let mask = Self.eventMask(for: cfg, coexistingWithLogi: coexisting)
         lock.lock()
+        // 마스크가 동일하고 이미 등록된 상태라면 EventTap을 불필요하게 재등록하지 않는다(슬라이더 드래그 버벅임 제거).
+        if mask == currentEventTapMask && ((mask == 0 && eventTapToken == nil) || (mask != 0 && eventTapToken != nil)) {
+            lock.unlock()
+            return
+        }
         let oldToken = eventTapToken
         if mask == 0 {
             eventTapToken = nil
+            currentEventTapMask = 0
             lock.unlock()
             if let oldToken {
                 GlobalEventTapHub.shared.unregister(token: oldToken)
@@ -953,6 +1015,7 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
         }
         lock.lock()
         eventTapToken = newToken
+        currentEventTapMask = mask
         lock.unlock()
     }
 
@@ -961,9 +1024,30 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
         let coexisting = isCoexistingWithLogiOptions(forceRefresh: true)
         let mask = Self.eventMask(for: cfg, coexistingWithLogi: coexisting)
 
+        // 전면 앱 Bundle ID를 이벤트 탭 핫패스에서 IPC 없이 나노초 조회하기 위해 알림으로 캐시
+        let initialFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         lock.lock()
+        cachedFrontmostBundleID = initialFront
+        let hasObserver = (workspaceObserver != nil)
         let hasToken = (eventTapToken != nil)
         lock.unlock()
+
+        if !hasObserver {
+            let obs = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                guard let self else { return }
+                self.lock.lock()
+                self.cachedFrontmostBundleID = app?.bundleIdentifier
+                self.lock.unlock()
+            }
+            lock.lock()
+            workspaceObserver = obs
+            lock.unlock()
+        }
 
         if mask != 0 && !hasToken {
             let token = GlobalEventTapHub.shared.register(
@@ -976,6 +1060,7 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
             }
             lock.lock()
             eventTapToken = token
+            currentEventTapMask = mask
             lock.unlock()
         } else if mask == 0 && hasToken {
             refreshEventTapMaskIfNeeded(for: cfg, forceCoexistCheck: false)
@@ -983,9 +1068,17 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
 
         wireHIDCallbacks()
         if cfg.hardwareControlEnabled {
-            // Logi Options+가 실행 중이어도 읽기·배터리·버튼 동기화 채널은 안전하게 열고, 레지스터 덮어쓰기는 단독 구동 시만 수행
-            if LogitechHIDPPBroker.shared.startHIDChannel() && !coexisting {
-                syncToHardware(cfg)
+            // 켜기/재개 시에는 HID 채널만 열고 실기기 현재 DPI를 읽어 그대로 채택한다(DPI·포인터 속도 임의 덮어쓰기 절대 금지!).
+            if LogitechHIDPPBroker.shared.startHIDChannel() {
+                if let liveDPI = LogitechHIDPPBroker.shared.readHardwareDPI(), liveDPI >= 200 {
+                    lock.lock()
+                    settings.hardwareDPI = liveDPI
+                    lock.unlock()
+                }
+                // Logi Options+가 없을 때 과거 8x HiRes 플래그가 펌웨어에 남아 스크롤이 8배속 폭주하는 현상을 자동 복구
+                if !coexisting {
+                    _ = LogitechHIDPPBroker.shared.setHiResWheel(enabled: false, invert: false, divert: false)
+                }
             }
         }
     }
@@ -994,7 +1087,13 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
         lock.lock()
         let token = eventTapToken
         eventTapToken = nil
+        currentEventTapMask = 0
+        let obs = workspaceObserver
+        workspaceObserver = nil
         lock.unlock()
+        if let obs {
+            NSWorkspace.shared.notificationCenter.removeObserver(obs)
+        }
         if let token {
             GlobalEventTapHub.shared.unregister(token: token)
         }
@@ -1031,7 +1130,8 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
             sensitivity: target.smartShiftSensitivity,
             torque: target.smartShiftTorque
         )
-        let hrOK = hid.setHiResWheel(enabled: target.hiResWheelEnabled, invert: false, divert: false)
+        // macOS 표준 HID 리포트(divert: false)에서 HiRes(0x02)를 켜면 8배속 폭주가 발생하므로 반드시 표준 1x(false)로 유지한다.
+        let hrOK = hid.setHiResWheel(enabled: false, invert: false, divert: false)
         let divertThumb = (target.thumbWheelRole != .horizontalScroll)
         _ = hid.setThumbWheel(divert: divertThumb, invert: target.invertHorizontalWheel)
         _ = hid.setButtonDiversion(
@@ -1317,10 +1417,6 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
     }
 
     private func handleScrollWheel(_ event: CGEvent) -> Unmanaged<CGEvent>? {
-        // Logi Options+가 실행 중이면 이중 휠 후킹(충돌·이질감)을 원천 방지하기 위해 이벤트를 그대로 통과시킨다.
-        if isCoexistingWithLogiOptions() {
-            return Unmanaged.passUnretained(event)
-        }
         // 트랙패드 연속 제스처(isContinuous == 1 && scrollPhase != 0)는 절대 건드리지 않고 원형 보존
         let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
         let scrollPhase = event.getIntegerValueField(.scrollWheelEventScrollPhase)
@@ -1330,7 +1426,9 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
         }
 
         let cfg = currentSettings()
-        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        lock.lock()
+        let frontBundle = cachedFrontmostBundleID
+        lock.unlock()
         let profile = effectiveProfile(forBundleID: frontBundle)
         let mode = profile?.scrollMode ?? cfg.scrollEngineMode
         let speedMult = profile?.scrollSpeedMultiplier ?? cfg.scrollSpeedMultiplier
@@ -1365,15 +1463,22 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
             }
         }
 
+        let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
+        let wheelDt = lastWheelEventTime > 0 ? (now - lastWheelEventTime) : 0.25
+        lastWheelEventTime = now
         processedEventsCount += 1
         lock.unlock()
 
+        let baseScrollGain = MXMagSpeedScrollState.logiScrollPercentToGain(speedMult)
+        let lowBoost = MXMagSpeedScrollState.lowSpeedBoostMultiplier(dt: wheelDt, boost: cfg.lowSpeedScrollBoost)
+        let scrollGain = baseScrollGain * lowBoost
+        let thumbGain = MXMagSpeedScrollState.logiScrollPercentToGain(cfg.thumbWheelSpeed)
+
         switch mode {
         case .logiSmooth:
-            let inputY = (rawLineY != 0 ? rawLineY : rawPtY / 10.0) * dirY
-            let inputX = (rawLineX != 0 ? rawLineX : rawPtX / 10.0) * dirX * cfg.thumbWheelSpeed
-            let now = ProcessInfo.processInfo.systemUptime
+            let inputY = (rawPtY != 0 ? (rawPtY / 12.0) : rawLineY) * dirY * lowBoost
+            let inputX = (rawPtX != 0 ? (rawPtX / 12.0) : rawLineX) * dirX * thumbGain
             lock.lock()
             scrollState.injectWheelTick(
                 deltaY: inputY,
@@ -1381,29 +1486,94 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
                 now: now,
                 speedMultiplier: speedMult,
                 smoothness: cfg.scrollSmoothness,
-                isHiRes: isContinuous
+                isHiRes: isContinuous || rawPtY != 0
             )
             lock.unlock()
             ensureScrollTimerRunning()
             return nil
 
         case .hiresRaw:
-            let scaledPtY = (rawPtY != 0 ? rawPtY : rawLineY * 12.0) * dirY * speedMult
-            let scaledPtX = (rawPtX != 0 ? rawPtX : rawLineX * 12.0) * dirX * cfg.thumbWheelSpeed
+            // 기본 50%(1.0x) + 저속 부스트 1.0x + 비반전 수직 휠은 단 1비트도 건드리지 않고 macOS 원형 이벤트 그대로 통과
+            if rawLineX == 0 && rawPtX == 0 && !cfg.invertVerticalWheel && abs(scrollGain - 1.0) < 0.02 {
+                return Unmanaged.passUnretained(event)
+            }
+            if !cfg.invertVerticalWheel && !cfg.invertHorizontalWheel && abs(scrollGain - 1.0) < 0.02 && abs(thumbGain - 1.0) < 0.02 {
+                return Unmanaged.passUnretained(event)
+            }
+            let basePtY = rawPtY != 0 ? rawPtY : rawLineY * 16.0
+            let basePtX = rawPtX != 0 ? rawPtX : rawLineX * 16.0
+            var scaledPtY = basePtY * dirY * scrollGain
+            // 저속 1틱 시 macOS 커널의 극소 픽셀 출력을 보정해 천천히 굴려도 시원하게 이동하도록 최소 바닥값 보장
+            if lowBoost > 1.05 && (basePtY != 0 || rawLineY != 0) {
+                let minFloor = 18.0 * lowBoost * max(0.8, baseScrollGain)
+                if abs(scaledPtY) < minFloor {
+                    let sign: Double = (scaledPtY != 0 ? scaledPtY : (rawLineY * dirY)) >= 0 ? 1.0 : -1.0
+                    scaledPtY = sign * minFloor
+                }
+            }
+            let scaledPtX = basePtX * dirX * thumbGain
+
+            // Electron/Chromium(Claude, Chrome 등)은 DeltaAxis1 & FixedPtDeltaAxis1(줄 단위)을 읽고,
+            // AppKit/SwiftUI/WebKit은 PointDeltaAxis1(픽셀 단위)을 읽는다.
+            // CoreGraphics는 DeltaAxis1을 나중에 쓰면 PointDelta/FixedPtDelta를 내부 덮어쓰기하므로
+            // 반드시 DeltaAxis1 -> FixedPtDeltaAxis1 -> PointDeltaAxis1 순서로 기록해야 전 앱 100% 동일하게 적용된다!
+            var lineFloatY = (rawLineY != 0 ? rawLineY : (rawPtY / 16.0)) * dirY * scrollGain
+            if lowBoost > 1.05 && lineFloatY != 0 {
+                let minLines = lowBoost * max(0.8, baseScrollGain)
+                if abs(lineFloatY) < minLines {
+                    lineFloatY = (lineFloatY >= 0 ? 1.0 : -1.0) * minLines
+                }
+            }
+            var scaledLineY = Int64(lineFloatY.rounded())
+            if lineFloatY != 0 && scaledLineY == 0 {
+                scaledLineY = lineFloatY > 0 ? 1 : -1
+            }
+            let lineFloatX = (rawLineX != 0 ? rawLineX : (rawPtX / 16.0)) * dirX * thumbGain
+            var scaledLineX = Int64(lineFloatX.rounded())
+            if lineFloatX != 0 && scaledLineX == 0 {
+                scaledLineX = lineFloatX > 0 ? 1 : -1
+            }
+
+            event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: scaledLineY)
+            event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: scaledLineX)
+            event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: lineFloatY)
+            event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: lineFloatX)
             event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: scaledPtY)
             event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: scaledPtX)
-            event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64((rawLineY * dirY * speedMult).rounded()))
-            event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64((rawLineX * dirX * cfg.thumbWheelSpeed).rounded()))
             return Unmanaged.passUnretained(event)
 
         case .crispLines:
-            let stepY = rawLineY == 0 ? 0 : (rawLineY > 0 ? Double(cfg.crispLinesPerNotch) : -Double(cfg.crispLinesPerNotch)) * dirY
-            let stepX = rawLineX * dirX * cfg.thumbWheelSpeed
+            // Hi-Res 휠의 미세 틱(rawLineY == 0 && rawPtY != 0)도 버리지 않고 그대로 반영하며, 속도 슬라이더(scrollGain)를 즉시 적용한다.
+            let linesPerNotch = max(1.0, Double(cfg.crispLinesPerNotch) * scrollGain)
+            let stepY: Double
+            if rawLineY != 0 {
+                stepY = (rawLineY > 0 ? linesPerNotch : -linesPerNotch) * dirY
+            } else if rawPtY != 0 {
+                stepY = (rawPtY / 10.0) * scrollGain * dirY
+            } else {
+                stepY = 0
+            }
+            let stepX: Double
+            if rawLineX != 0 {
+                stepX = rawLineX * dirX * thumbGain
+            } else if rawPtX != 0 {
+                stepX = (rawPtX / 10.0) * dirX * thumbGain
+            } else {
+                stepX = 0
+            }
+            let ptY = stepY * 16.0
+            let ptX = stepX * 16.0
+            var lineOutY = Int64(stepY.rounded())
+            if stepY != 0 && lineOutY == 0 { lineOutY = stepY > 0 ? 1 : -1 }
+            var lineOutX = Int64(stepX.rounded())
+            if stepX != 0 && lineOutX == 0 { lineOutX = stepX > 0 ? 1 : -1 }
             event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0)
-            event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(stepY.rounded()))
-            event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64(stepX.rounded()))
-            event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: stepY * 11.0)
-            event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: stepX * 11.0)
+            event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: lineOutY)
+            event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: lineOutX)
+            event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: stepY)
+            event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: stepX)
+            event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: ptY)
+            event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: ptX)
             return Unmanaged.passUnretained(event)
         }
     }
@@ -1411,9 +1581,10 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
     private func handleOtherMouseButton(_ event: CGEvent) -> Unmanaged<CGEvent>? {
         let btn = event.getIntegerValueField(.mouseEventButtonNumber)
         let cfg = currentSettings()
-        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        lock.lock()
+        let frontBundle = cachedFrontmostBundleID
+        lock.unlock()
         let profile = effectiveProfile(forBundleID: frontBundle)
-
         let action: MXButtonAction
         let hotspotTag: String?
         switch btn {
@@ -1446,16 +1617,35 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
         return nil
     }
 
-    // MARK: - 120Hz Smooth Scroll Timer (Zero-Idle-CPU)
+    // MARK: - VSync-Locked ProMotion 120Hz+ Smooth Scroll Driver (Zero-Idle-CPU)
 
     private func ensureScrollTimerRunning() {
         lock.lock()
-        if scrollTimer != nil {
+        if displayLink != nil || scrollTimer != nil {
             lock.unlock()
             return
         }
+        lastScrollFrameTime = CACurrentMediaTime()
+
+        var link: CVDisplayLink?
+        if CVDisplayLinkCreateWithActiveCGDisplays(&link) == kCVReturnSuccess, let dl = link {
+            let userInfo = Unmanaged.passUnretained(self).toOpaque()
+            let cb: CVDisplayLinkOutputCallback = { _, _, _, _, _, ctx in
+                guard let ctx else { return kCVReturnSuccess }
+                let engine = Unmanaged<MXPointerScrollEngine>.fromOpaque(ctx).takeUnretainedValue()
+                engine.tickScrollFrame()
+                return kCVReturnSuccess
+            }
+            if CVDisplayLinkSetOutputCallback(dl, cb, userInfo) == kCVReturnSuccess,
+               CVDisplayLinkStart(dl) == kCVReturnSuccess {
+                displayLink = dl
+                lock.unlock()
+                return
+            }
+        }
+
         let timer = DispatchSource.makeTimerSource(queue: scrollQueue)
-        timer.schedule(deadline: .now(), repeating: .microseconds(8_333), leeway: .microseconds(400))
+        timer.schedule(deadline: .now(), repeating: .microseconds(8_333), leeway: .microseconds(100))
         timer.setEventHandler { [weak self] in
             self?.tickScrollFrame()
         }
@@ -1466,21 +1656,31 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
 
     private func stopScrollTimer() {
         lock.lock()
+        let dl = displayLink
+        displayLink = nil
         let t = scrollTimer
         scrollTimer = nil
         scrollState.velocityY = 0
         scrollState.velocityX = 0
+        scrollState.accumY = 0
+        scrollState.accumX = 0
         lock.unlock()
+        if let dl {
+            CVDisplayLinkStop(dl)
+        }
         t?.cancel()
     }
 
     private func tickScrollFrame() {
+        let now = CACurrentMediaTime()
         lock.lock()
+        let dt = lastScrollFrameTime > 0 ? (now - lastScrollFrameTime) : (1.0 / 120.0)
+        lastScrollFrameTime = now
         let smoothness = settings.scrollSmoothness
-        let res = scrollState.step(dt: 1.0 / 120.0, smoothness: smoothness)
+        let res = scrollState.step(dt: dt, smoothness: smoothness)
         lock.unlock()
 
-        if abs(res.emitY) >= 0.35 || abs(res.emitX) >= 0.35 {
+        if res.emitY != 0 || res.emitX != 0 {
             emitSyntheticScroll(deltaY: res.emitY, deltaX: res.emitX)
         }
         if !res.active {
@@ -1489,18 +1689,23 @@ public final class MXPointerScrollEngine: @unchecked Sendable {
     }
 
     private func emitSyntheticScroll(deltaY: Double, deltaX: Double) {
+        let pxY = Int32(deltaY.rounded())
+        let pxX = Int32(deltaX.rounded())
+        guard pxY != 0 || pxX != 0 else { return }
         guard let ev = CGEvent(
             scrollWheelEvent2Source: nil,
             units: .pixel,
             wheelCount: 2,
-            wheel1: Int32(deltaY.rounded()),
-            wheel2: Int32(deltaX.rounded()),
+            wheel1: pxY,
+            wheel2: pxX,
             wheel3: 0
         ) else { return }
         ev.setIntegerValueField(.eventSourceUserData, value: Self.syntheticTag)
         ev.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-        ev.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: deltaY)
-        ev.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: deltaX)
+        ev.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(pxY))
+        ev.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(pxX))
+        ev.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(pxY) / 10.0)
+        ev.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: Double(pxX) / 10.0)
         ev.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: deltaY)
         ev.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: deltaX)
         ev.post(tap: .cghidEventTap)

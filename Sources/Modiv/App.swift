@@ -7,6 +7,14 @@ import SwiftUI
 @main struct ModivEntry {
     @MainActor static func main() {
         let args = CommandLine.arguments
+        if args.count > 1 && args[1] == "--core-daemon" {
+            let app = NSApplication.shared
+            let daemon = ModivCoreDaemonDelegate()
+            app.setActivationPolicy(.prohibited)
+            app.delegate = daemon
+            withExtendedLifetime(daemon) { app.run() }
+            return
+        }
         if args.count > 1 && ["--smoke", "--screens", "--icon", "--ram-check", "--live-capture", "--cli"].contains(args[1]) {
             do {
                 try Diagnostics.run(args)
@@ -43,7 +51,27 @@ import SwiftUI
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             host = try PluginHost(autoRestore: false)
+            // 상주 코어 엔진이 이미 실행 중이면 중복 훅(EventTap/HID/IOPMAssertion)을 만들지 않도록 복원 전에 위임 플래그 선설정
+            CoreDaemonController.shared.refreshServiceStatuses()
+            FlagshipStudioRouter.shared.isCoreDelegatedToDaemon = CoreDaemonController.shared.isCoreDaemonAlive
             FlagshipStudioRouter.shared.wireHost(host)
+            host.vault.onDidWriteKV = { pluginID, _ in
+                Task { @MainActor in
+                    CoreDaemonController.shared.scheduleSyncNotification(pluginID: pluginID)
+                }
+            }
+            // 대시보드·커맨드 팔레트·스튜디오·팝오버 어디서 잠자기 방지를 켜고 꺼도 100% Vault 영속 저장
+            let vaultRef = host.vault
+            PowerBroker.shared.onPersistKeepAwake = { enabled, untilEpoch, allowDisp in
+                let val = enabled ? "true" : "false"
+                let disp = allowDisp ? "true" : "false"
+                try? vaultRef.setKV(pluginID: "_host", key: "keep_awake_enabled", value: val)
+                try? vaultRef.setKV(pluginID: "_host", key: "keep_awake_until_epoch", value: "\(untilEpoch)")
+                try? vaultRef.setKV(pluginID: "_host", key: "keep_awake_allow_display_sleep", value: disp)
+                try? vaultRef.setKV(pluginID: FlagshipCatalog.powerID, key: "keep_awake_enabled", value: val)
+                try? vaultRef.setKV(pluginID: FlagshipCatalog.powerID, key: "keep_awake_until_epoch", value: "\(untilEpoch)")
+                try? vaultRef.setKV(pluginID: FlagshipCatalog.powerID, key: "keep_awake_allow_display_sleep", value: disp)
+            }
             host.onSystemToggle = { [weak self] key, enabled in
                 _ = self?.systemBroker.handleSystemToggle(key: key, enabled: enabled)
             }
@@ -67,9 +95,27 @@ import SwiftUI
                 self?.deliverMacNotification(title: title, body: message)
             }
             host.restoreOrBootstrap()
+            // modiv.power 미설치 상태에서도 대시보드/팔레트에서 켠 잠자기 방지를 재시작 후 즉시 자동 복원
+            if !FlagshipStudioRouter.shared.isCoreDelegatedToDaemon,
+               !PowerBroker.shared.isKeepAwakeActive(),
+               (try? host.vault.getKV(pluginID: "_host", key: "keep_awake_enabled")) == "true" {
+                let untilEpoch = (try? host.vault.getKV(pluginID: "_host", key: "keep_awake_until_epoch")).flatMap(Int.init) ?? 0
+                let allowDisp = (try? host.vault.getKV(pluginID: "_host", key: "keep_awake_allow_display_sleep")) == "true"
+                if untilEpoch == 0 {
+                    _ = PowerBroker.shared.setKeepAwake(enabled: true, durationMinutes: 0, allowDisplaySleep: allowDisp, persist: false)
+                } else {
+                    let remSec = Double(untilEpoch) - Date().timeIntervalSince1970
+                    if remSec > 30 {
+                        _ = PowerBroker.shared.setKeepAwake(enabled: true, durationMinutes: max(1, Int(ceil(remSec / 60.0))), allowDisplaySleep: allowDisp, persist: false)
+                    }
+                }
+            }
+            appState.bindHost(host)
             appState.language = host.language
             host.setLanguage(appState.language)
+            applyAppearance(appState.appearanceMode)
             host.refreshMenuBarBadge()
+            CoreDaemonController.shared.reconcileOnUILaunch(host: host)
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let updatedCount = await self.host.checkForUpdates(includeRemote: false)
@@ -134,11 +180,14 @@ import SwiftUI
         memoryPressureSource?.cancel()
         memoryPressureSource = nil
         host?.flushPendingStateWrites()
-        FlagshipStudioRouter.shared.teardownAll()
-        ClipboardProBroker.shared.stopMonitoring()
+        // 상주 코어 데몬이 실행 중일 때는 UI 프로세스만 종료하고 코어 백그라운드(마우스/창스냅/잠자기방지)는 0ms 무중단 유지!
+        if !FlagshipStudioRouter.shared.isCoreDelegatedToDaemon {
+            FlagshipStudioRouter.shared.teardownAll()
+            ClipboardProBroker.shared.stopMonitoring()
+            systemBroker.releaseAll()
+        }
         OverlayPanelManager.shared.hideAll()
         DemandDrivenScheduler.shared.suspendAll()
-        systemBroker.releaseAll()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         statusItem?.remove()
     }

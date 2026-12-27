@@ -7,7 +7,6 @@ import SwiftUI
 struct HubView: View {
     @ObservedObject var host: PluginHost
     @ObservedObject var appState: ModivAppState
-    var initialAIDraft: GeneratedPluginDraft? = nil
     var embedTopBar: Bool = false
     var onCopyPlain: (String) -> Void = { _ in }
     var onOpenPalette: () -> Void = {}
@@ -54,7 +53,7 @@ struct HubView: View {
     }
 
     private var shouldGroupSidebarTools: Bool {
-        groupByCategory || installedSorted.count >= 6
+        groupByCategory
     }
 
     private var activeRecord: InstalledPluginRecord? {
@@ -143,6 +142,13 @@ struct HubView: View {
             .onAppear {
                 appState.updateWindowSize(width: w, height: h)
                 syncForegroundScheduler()
+                appState.refreshCommunityFeeds(checkUpdates: true)
+            }
+            .sheet(isPresented: $appState.showCommunityCenter) {
+                ModivCommunityCenterSheet(host: host, appState: appState) {
+                    appState.showCommunityCenter = false
+                }
+                .environment(\.colorScheme, appState.resolvedColorScheme)
             }
             .onChange(of: proxy.size) { _, newSize in
                 appState.updateWindowSize(width: newSize.width, height: newSize.height)
@@ -191,8 +197,7 @@ struct HubView: View {
                     .padding(.bottom, 2)
 
                 sidebarNavRow(tab: .home, badge: nil)
-                sidebarNavRow(tab: .marketplace, badge: "\(host.marketplaceEntries.count)")
-                sidebarNavRow(tab: .aiStudio, badge: nil)
+                sidebarNavRow(tab: .marketplace, badge: "\(host.marketplaceEntries.filter { $0.isOfficial && $0.manifest.runtimeKind == .nativeFlagship }.count)")
                 sidebarNavRow(tab: .vault, badge: nil)
             }
 
@@ -207,40 +212,36 @@ struct HubView: View {
                         .foregroundStyle(M.quiet)
                     Spacer()
                     if installedSorted.count >= 2 {
-                        Button {
+                        Tool(
+                            "magnifyingglass",
+                            showToolFilter ? (isKo ? "도구 필터 닫기" : "Hide Tool Filter") : (isKo ? "내 도구 빠른 검색" : "Filter My Tools"),
+                            selected: showToolFilter || !toolFilterQuery.isEmpty,
+                            side: 22
+                        ) {
                             withAnimation(.easeOut(duration: 0.14)) {
                                 showToolFilter.toggle()
                                 if !showToolFilter { toolFilterQuery = "" }
                             }
-                        } label: {
-                            Glyph("magnifyingglass", 10.5)
-                                .foregroundStyle(showToolFilter || !toolFilterQuery.isEmpty ? M.accent : M.quiet)
-                                .frame(width: 22, height: 22)
-                                .background(showToolFilter ? M.accent.opacity(0.14) : Color.clear, in: M.shape(6))
                         }
-                        .buttonStyle(.plain)
-                        .help(isKo ? "내 도구 빠른 검색" : "Filter My Tools")
 
-                        Button {
+                        Tool(
+                            shouldGroupSidebarTools ? "folder.fill" : "list.bullet",
+                            shouldGroupSidebarTools ? (isKo ? "목록 보기로 전환" : "Switch to List View") : (isKo ? "카테고리별 보기로 전환" : "Group by Category"),
+                            selected: shouldGroupSidebarTools,
+                            side: 22
+                        ) {
                             withAnimation(.easeOut(duration: 0.14)) {
                                 groupByCategory.toggle()
                             }
-                        } label: {
-                            Glyph(shouldGroupSidebarTools ? "folder.fill" : "list.bullet", 10.5)
-                                .foregroundStyle(shouldGroupSidebarTools ? M.accent : M.quiet)
-                                .frame(width: 22, height: 22)
-                                .background(shouldGroupSidebarTools ? M.accent.opacity(0.14) : Color.clear, in: M.shape(6))
                         }
-                        .buttonStyle(.plain)
-                        .help(isKo ? "카테고리별 보기 전환" : "Group by Category")
                     }
                 }
                 .padding(.horizontal, 8)
 
-                if showToolFilter || installedSorted.count >= 8 {
+                if showToolFilter {
                     HStack(spacing: 5) {
                         Glyph("line.3.horizontal.decrease", 10).foregroundStyle(M.quiet)
-                        TextField(isKo ? "도구 필터..." : "Filter tools...", text: $toolFilterQuery)
+                        TextField(appState.t("sidebar.filter_tools"), text: $toolFilterQuery)
                             .textFieldStyle(.plain)
                             .font(M.Fonts.caption)
                             .foregroundStyle(M.ink)
@@ -278,7 +279,7 @@ struct HubView: View {
                             if shouldGroupSidebarTools && toolFilterQuery.isEmpty {
                                 let favs = filteredTools.filter { host.isFavorite($0.id) }
                                 if !favs.isEmpty {
-                                    Text(isKo ? "즐겨찾기" : "Favorites")
+                                    Text(appState.t("sidebar.favorites"))
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(M.warn)
                                         .padding(.horizontal, 8)
@@ -495,7 +496,7 @@ struct HubView: View {
 
     private var compactNavBar: some View {
         HStack(spacing: 6) {
-            ForEach([HubTab.home, .marketplace, .aiStudio, .vault, .settings]) { tab in
+            ForEach([HubTab.home, .marketplace, .vault, .settings]) { tab in
                 let active = appState.selectedTab == tab
                 Button {
                     appState.selectedTab = tab
@@ -581,14 +582,7 @@ struct HubView: View {
     }
 
     private func compactTabTitle(_ tab: HubTab) -> String {
-        switch tab {
-        case .home: return isKo ? "홈" : "Home"
-        case .marketplace: return isKo ? "스토어" : "Store"
-        case .aiStudio: return isKo ? "AI" : "AI"
-        case .vault: return isKo ? "정리" : "Stats"
-        case .settings: return isKo ? "설정" : "Settings"
-        case .modules: return isKo ? "도구" : "Tools"
-        }
+        tab.title(lang: appState.lang)
     }
 
     // MARK: - Right Main Canvas
@@ -601,8 +595,6 @@ struct HubView: View {
             activeModuleWorkspace(availableWidth: width)
         case .marketplace:
             MarketplaceView(host: host, appState: appState, availableWidth: width)
-        case .aiStudio:
-            AIStudioView(host: host, appState: appState, initialDraft: initialAIDraft, availableWidth: width)
         case .vault:
             VaultAuditView(host: host, appState: appState, availableWidth: width)
         case .settings:
@@ -669,7 +661,7 @@ struct HubView: View {
 
                     Tool(
                         host.isFavorite(rec.id) ? "star.fill" : "star",
-                        host.isFavorite(rec.id) ? (isKo ? "즐겨찾기 해제" : "Unfavorite") : (isKo ? "즐겨찾기" : "Favorite"),
+                        host.isFavorite(rec.id) ? appState.t("module.unfavorite") : appState.t("module.favorite"),
                         selected: host.isFavorite(rec.id),
                         side: 28
                     ) {
@@ -680,15 +672,13 @@ struct HubView: View {
                         host.toggleMenuBarPin(pluginID: rec.id)
                         appState.showToast(
                             host.isPinnedToMenuBar(rec.id)
-                                ? (appState.lang == .ko ? "\(meta.name) 상태바에 고정됨" : "\(meta.name) pinned to menu bar")
-                                : (appState.lang == .ko ? "상태바 고정 해제됨" : "Unpinned from menu bar")
+                                ? "\(meta.name) · \(appState.t("module.pinned_bar"))"
+                                : appState.t("module.pin_bar")
                         )
                     } label: {
                         StatusPill(
-                            label: pinned
-                                ? (appState.lang == .ko ? "상태바 고정됨" : "In Menu Bar")
-                                : (appState.lang == .ko ? "상태바 표시" : "Pin to Bar"),
-                            icon: pinned ? "pin.fill" : "menubar.rectangle",
+                            label: pinned ? appState.t("module.pinned_bar") : appState.t("module.pin_bar"),
+                            icon: pinned ? "pin.fill" : "pin",
                             tone: pinned ? .accent : .neutral
                         )
                     }
@@ -709,7 +699,41 @@ struct HubView: View {
                         .buttonStyle(.plain)
                     }
 
+                    Tool(
+                        "exclamationmark.bubble",
+                        appState.t("module.report_bug"),
+                        side: 28
+                    ) {
+                        let memMB = Double(FlagshipStudioRouter.shared.estimatedMemoryBytes(for: rec.id) ?? 0) / 1_048_576.0
+                        appState.openFeedback(
+                            kind: .bugReport,
+                            moduleID: rec.id,
+                            moduleName: meta.name,
+                            moduleVersion: rec.manifest.version,
+                            memoryMB: memMB
+                        )
+                    }
+
                     Options(label: meta.name, icon: "ellipsis") {
+                        Button(appState.t("module.report_bug")) {
+                            let memMB = Double(FlagshipStudioRouter.shared.estimatedMemoryBytes(for: rec.id) ?? 0) / 1_048_576.0
+                            appState.openFeedback(
+                                kind: .bugReport,
+                                moduleID: rec.id,
+                                moduleName: meta.name,
+                                moduleVersion: rec.manifest.version,
+                                memoryMB: memMB
+                            )
+                        }
+                        Button(appState.t("module.request_feature")) {
+                            appState.openFeedback(
+                                kind: .featureRequest,
+                                moduleID: rec.id,
+                                moduleName: meta.name,
+                                moduleVersion: rec.manifest.version
+                            )
+                        }
+                        Divider()
                         Button(rec.state == .active ? appState.t("common.pause") : appState.t("common.resume")) {
                             host.toggleRestrictedMode(pluginID: rec.id)
                         }

@@ -1,0 +1,37 @@
+name: Feature Request (기능 추가 요청)
+description: Suggest an enhancement for an existing Modiv module or the hub (기존 모듈 기능 개선 요청)
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: module
+    attributes:
+      label: Target Module (대상 모듈)
+      description: Which existing module should receive this enhancement?
+      placeholder: "Window Studio (modiv.window)"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (실행 환경)
+      placeholder: "Modiv v1.0.0 · macOS · Apple Silicon"
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use Case & Problem (필요한 이유)
+      description: What workflow problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution (원하는 동작 방식)
+      description: Describe the ideal UX, shortcut, or reference app behavior.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        Tip: If Modiv is saving you time or paid apps, consider starring [ezBuilder/modiv](https://github.com/ezBuilder/modiv) at the top right.
+        참고: Modiv가 유용하셨다면 저장소 우측 상단 Star로 응원해 주세요.

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Support Email (Private / Security)
+    url: mailto:builder.ez+modiv@gmail.com
+    about: Direct email for security reports or private inquiries.
+  - name: Modiv Releases & Downloads
+    url: https://github.com/ezBuilder/modiv/releases
+    about: Download the latest signed macOS builds and check release notes.

@@ -178,7 +178,7 @@ struct StatsStudioView: View {
             count: compact ? 2 : 4
         )
         let twoCols = Array(
-            repeating: GridItem(.flexible(minimum: 0), spacing: 12),
+            repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top),
             count: compact ? 1 : 2
         )
 
@@ -413,7 +413,7 @@ struct StatsStudioView: View {
         let snap = viewModel.snapshot
         let pth = snap.powerThermal
         let twoCols = Array(
-            repeating: GridItem(.flexible(minimum: 0), spacing: 12),
+            repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top),
             count: compact ? 1 : 2
         )
 
@@ -482,6 +482,7 @@ struct StatsStudioView: View {
                     )
                     .frame(height: 76)
                 }
+                .frame(maxHeight: .infinity, alignment: .top)
 
                 FlagshipSectionCard(
                     title: isKo ? "온도 센서 · 냉각 팬 RPM" : "Thermal Sensors & Fans",
@@ -534,6 +535,7 @@ struct StatsStudioView: View {
                         }
                     }
                 }
+                .frame(maxHeight: .infinity, alignment: .top)
             }
         }
     }

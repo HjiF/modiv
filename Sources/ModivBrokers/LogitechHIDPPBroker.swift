@@ -774,6 +774,7 @@ public final class LogitechHIDPPBroker: @unchecked Sendable {
     private var lastWriteError: String?
     private var diagnostics: [HIDPPDiagnosticEntry] = []
     private var pendingResponse: (featureIdx: UInt8, funcID: UInt8, sem: DispatchSemaphore, result: [UInt8]?)?
+    private var lastLocalSmartShiftWriteTime: TimeInterval = 0
     private let ioQueue = DispatchQueue(label: "app.ezbuilder.modiv.hidpp.io", qos: .userInteractive)
 
     public var onDivertedButtons: (@Sendable ([UInt16]) -> Void)?
@@ -1392,26 +1393,31 @@ public final class LogitechHIDPPBroker: @unchecked Sendable {
 
     @discardableResult
     public func setSmartShift(wheelMode: MXWheelPhysicalMode, enabled: Bool, sensitivity: Int, torque: Int = 50) -> Bool {
+        // SmartShift 자동 프리 스핀은 물리적으로 래칫 모드에서만 동작한다(프리 스핀 상태에서 켜면 자동 래칫 전환).
+        let effectiveMode: MXWheelPhysicalMode = enabled ? .ratchet : wheelMode
+        lock.lock()
+        lastLocalSmartShiftWriteTime = ProcessInfo.processInfo.systemUptime
+        lock.unlock()
         if let enhIdx = featureIndex(for: .smartShiftEnhanced) {
             let pkt = HIDPP20Codec.encodeSetSmartShiftEnhanced(
                 deviceIndex: currentDeviceIndex(),
                 featureIndex: enhIdx,
-                wheelMode: wheelMode,
+                wheelMode: effectiveMode,
                 smartShiftEnabled: enabled,
                 sensitivity: sensitivity,
                 torque: torque
             )
-            return sendReport(pkt, summary: "SmartShift+ \(wheelMode.rawValue) auto=\(enabled) sens=\(sensitivity)")
+            return sendReport(pkt, summary: "SmartShift+ \(effectiveMode.rawValue) auto=\(enabled) sens=\(sensitivity)")
         }
         if let legIdx = featureIndex(for: .smartShiftLegacy) {
             let pkt = HIDPP20Codec.encodeSetSmartShiftLegacy(
                 deviceIndex: currentDeviceIndex(),
                 featureIndex: legIdx,
-                wheelMode: wheelMode,
+                wheelMode: effectiveMode,
                 smartShiftEnabled: enabled,
                 sensitivity: sensitivity
             )
-            return sendReport(pkt, summary: "SmartShift \(wheelMode.rawValue) auto=\(enabled) sens=\(sensitivity)")
+            return sendReport(pkt, summary: "SmartShift \(effectiveMode.rawValue) auto=\(enabled) sens=\(sensitivity)")
         }
         return false
     }
@@ -1589,6 +1595,7 @@ public final class LogitechHIDPPBroker: @unchecked Sendable {
         let thumbCB = onThumbWheelRotate
         let battCB = onBatteryUpdated
         let ssCB = onSmartShiftSynced
+        let recentLocalSSWrite = (ProcessInfo.processInfo.systemUptime - lastLocalSmartShiftWriteTime) < 0.45
         lock.unlock()
 
         // 2) 비동기 하드웨어 이벤트 처리 (swID == 0)
@@ -1602,6 +1609,10 @@ public final class LogitechHIDPPBroker: @unchecked Sendable {
             return
         }
         if (ssEnhIdx != nil && fIdx == ssEnhIdx) || (ssLegIdx != nil && fIdx == ssLegIdx) {
+            // Modiv가 직접 보낸 setSmartShift 직후(450ms 이내) 돌아오는 자체 ACK로 UI 슬라이더/토글이 역덮어쓰기되는 루프 차단
+            if recentLocalSSWrite {
+                return
+            }
             let isLegacy = (ssEnhIdx == nil || fIdx == ssLegIdx)
             if let st = HIDPP20Codec.decodeSmartShiftState(report: bytes, isLegacy2110: isLegacy) {
                 recordDiagnostic(

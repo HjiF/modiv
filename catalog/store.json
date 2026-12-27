@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-27T16:45:00+09:00",
+  "appLatestVersion": "1.0.0",
+  "officialModuleCount": 26,
+  "curatedPacks": [
+    {
+      "id": "pack.essentials",
+      "titleKo": "Mac 필수 스타터 팩",
+      "titleEn": "Mac Essentials Starter Pack",
+      "plugins": ["modiv.clipboard", "modiv.window", "modiv.power", "modiv.cleaner", "modiv.display"]
+    },
+    {
+      "id": "pack.developer",
+      "titleKo": "개발자 프로 팩",
+      "titleEn": "Developer Pro Pack",
+      "plugins": ["modiv.stats", "modiv.devports", "modiv.clipboard", "modiv.expander", "modiv.linkrouter", "modiv.window"]
+    },
+    {
+      "id": "pack.desksetup",
+      "titleKo": "하드웨어 · 데스크셋업 팩",
+      "titleEn": "Hardware & Desk Setup Pack",
+      "plugins": ["modiv.mxmouse", "modiv.display", "modiv.audio", "modiv.input", "modiv.power"]
+    },
+    {
+      "id": "pack.creator",
+      "titleKo": "크리에이터 · 집중 팩",
+      "titleEn": "Creator & Focus Pack",
+      "plugins": ["modiv.capture", "modiv.mediaconv", "modiv.pdfstudio", "modiv.meeting", "modiv.shelf"]
+    }
+  ]
+}

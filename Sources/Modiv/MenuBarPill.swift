@@ -233,8 +233,10 @@ struct MenuBarPopoverView: View {
             if let rec = activeRecord {
                 let pinned = host.isPinnedToMenuBar(rec.id)
                 Tool(
-                    pinned ? "pin.fill" : "menubar.rectangle",
-                    appState.lang == .ko ? "상태바 표시 전환" : "Pin to Menu Bar",
+                    pinned ? "pin.fill" : "pin",
+                    pinned
+                        ? (appState.lang == .ko ? "상태바 고정 해제" : "Unpin from Menu Bar")
+                        : (appState.lang == .ko ? "상태바에 고정" : "Pin to Menu Bar"),
                     selected: pinned,
                     side: 28
                 ) {

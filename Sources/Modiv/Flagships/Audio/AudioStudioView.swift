@@ -34,7 +34,8 @@ public struct AudioFlagshipModule: FlagshipStudioModule {
     }
 
     public func activate(host: PluginHost) {
-        let btGuard = (try? host.vault.getKV(pluginID: Self.pluginID, key: "bt_mic_guard_enabled")) == "true"
+        // 설치 즉시 블루투스 마이크 음질 저하(HFP 8kHz) 자동 방어 활성화 (명시적으로 끈 경우만 제외)
+        let btGuard = (try? host.vault.getKV(pluginID: Self.pluginID, key: "bt_mic_guard_enabled")) != "false"
         let prefMic = try? host.vault.getKV(pluginID: Self.pluginID, key: "preferred_mic_uid")
         if let rawRules = try? host.vault.getKV(pluginID: Self.pluginID, key: "device_priority_json"),
            let data = rawRules.data(using: .utf8),
@@ -814,7 +815,7 @@ struct AudioStudioView: View {
         eqGains = eqState.gains
         eqEnabled = eqState.enabled
 
-        btGuardEnabled = (try? host.vault.getKV(pluginID: pluginID, key: "bt_mic_guard_enabled")) == "true"
+        btGuardEnabled = (try? host.vault.getKV(pluginID: pluginID, key: "bt_mic_guard_enabled")) != "false"
         preferredMicUID = (try? host.vault.getKV(pluginID: pluginID, key: "preferred_mic_uid")) ?? ""
         if let raw = try? host.vault.getKV(pluginID: pluginID, key: "device_priority_json"),
            let data = raw.data(using: .utf8),

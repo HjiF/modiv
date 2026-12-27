@@ -1,0 +1,48 @@
+name: Bug Report (버그 신고)
+description: Report a bug in Modiv or a specific flagship studio module (모듈별 버그 신고)
+title: "[Bug] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug. If you opened this from inside Modiv, your module and macOS info are pre-filled below.
+        버그를 제보해 주셔서 감사합니다. Modiv 앱 안에서 열었다면 모듈·환경 정보가 자동 채워져 있습니다.
+  - type: input
+    id: module
+    attributes:
+      label: Target Module (대상 모듈)
+      description: Module name or ID (e.g. Display DDC Pro (modiv.display), MX Mouse Pro (modiv.mxmouse), Host / Dashboard)
+      placeholder: "Display DDC Pro (modiv.display)"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (실행 환경)
+      description: Modiv version, macOS version, chip architecture, and connected hardware if relevant
+      placeholder: "Modiv v1.0.0 · macOS 15.x · Apple Silicon (arm64)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? (발생한 문제)
+      description: Clear summary of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce (재현 방법)
+      placeholder: |
+        1. Open module ...
+        2. Click / adjust ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or Logs (스크린샷 · 로그, 선택)
+      description: Drag and drop screenshots here if UI-related.

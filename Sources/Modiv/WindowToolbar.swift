@@ -136,7 +136,7 @@ private struct HubTitlebarBrandView: View {
     var body: some View {
         HStack(spacing: 8) {
             if appState.windowWidth >= 760 {
-                Tool("sidebar.left", appState.lang == .ko ? "사이드바 전환" : "Toggle Sidebar", side: 28) {
+                Tool("sidebar.left", appState.t("sidebar.toggle"), side: 28) {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
                         appState.sidebarVisible.toggle()
                     }
@@ -173,25 +173,72 @@ private struct HubTitlebarActionsView: View {
 
     var body: some View {
         let compact = appState.toolbarTier == .compact
+        let hasBadge = appState.unreadAnnouncementCount > 0 || appState.hasAvailableAppUpdate
         HStack(spacing: 6) {
             Button {
-                appState.toggleLanguage(host: host)
+                appState.showCommunityCenter = true
             } label: {
-                Text(appState.lang.shortLabel)
-                    .font(M.Fonts.small)
-                    .foregroundStyle(M.ink)
-                    .frame(width: 28, height: 28)
-                    .background(M.over, in: M.shape(9))
+                ZStack(alignment: .topTrailing) {
+                    Glyph(hasBadge ? "bell.badge.fill" : "bell", 12.5)
+                        .foregroundStyle(hasBadge ? M.accent : M.ink)
+                        .frame(width: 28, height: 28)
+                        .background(M.over, in: M.shape(9))
+                }
             }
             .buttonStyle(.plain)
-            .help(appState.lang == .ko ? "Switch to English" : "한국어로 전환")
+            .help(appState.t("community.center_title"))
 
-            Tool(
-                appState.resolvedColorScheme == .dark ? "sun.max.fill" : "moon.fill",
-                appState.resolvedColorScheme == .dark ? appState.t("settings.theme_light") : appState.t("settings.theme_dark"),
-                side: 28
-            ) {
-                appState.toggleLightDark()
+            Menu {
+                Button {
+                    appState.setLanguage(.system, host: host)
+                } label: {
+                    if appState.language == .system {
+                        Label(AppLanguage.system.menuTitle(in: appState.lang), systemImage: "checkmark")
+                    } else {
+                        Text(AppLanguage.system.menuTitle(in: appState.lang))
+                    }
+                }
+                Divider()
+                ForEach(AppLanguage.selectableExplicit) { option in
+                    Button {
+                        appState.setLanguage(option, host: host)
+                    } label: {
+                        if appState.language == option {
+                            Label(option.menuTitle(in: appState.lang), systemImage: "checkmark")
+                        } else {
+                            Text(option.menuTitle(in: appState.lang))
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Glyph("globe", 11).foregroundStyle(M.sub)
+                    Text(appState.lang.shortLabel)
+                        .font(M.Fonts.small)
+                        .foregroundStyle(M.ink)
+                }
+                .padding(.horizontal, 7)
+                .frame(height: 28)
+                .background(M.over, in: M.shape(9))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(appState.t("settings.language"))
+
+            if appState.isTogglingDarkMode {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.75)
+                    .frame(width: 28, height: 28)
+            } else {
+                Tool(
+                    appState.resolvedColorScheme == .dark ? "sun.max.fill" : "moon.fill",
+                    appState.resolvedColorScheme == .dark ? appState.t("settings.theme_light") : appState.t("settings.theme_dark"),
+                    side: 28
+                ) {
+                    appState.toggleLightDark()
+                }
             }
 
             Button {

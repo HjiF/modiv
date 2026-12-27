@@ -1,33 +1,104 @@
 import Foundation
 
-public enum ResolvedLanguage: String, Codable, Sendable, CaseIterable {
+/// 앱이 네이티브로 지원하는 8개 글로벌 표시 언어.
+public enum ResolvedLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
     case ko
     case en
+    case ja
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case es
+    case de
+    case fr
+
+    public var id: String { rawValue }
 
     public var shortLabel: String {
         switch self {
         case .ko: return "한"
         case .en: return "EN"
+        case .ja: return "日"
+        case .zhHans: return "简"
+        case .zhHant: return "繁"
+        case .es: return "ES"
+        case .de: return "DE"
+        case .fr: return "FR"
         }
     }
+
+    public var nativeName: String {
+        switch self {
+        case .ko: return "한국어"
+        case .en: return "English"
+        case .ja: return "日本語"
+        case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
+        case .es: return "Español"
+        case .de: return "Deutsch"
+        case .fr: return "Français"
+        }
+    }
+
+    public var bcp47: String { rawValue }
 }
 
 public enum AppLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
     case system
     case ko
     case en
+    case ja
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case es
+    case de
+    case fr
 
     public var id: String { rawValue }
+
+    public static var selectableExplicit: [AppLanguage] {
+        [.ko, .en, .ja, .zhHans, .zhHant, .es, .de, .fr]
+    }
 
     public func resolved(preferredLanguages: [String] = Locale.preferredLanguages) -> ResolvedLanguage {
         switch self {
         case .ko: return .ko
         case .en: return .en
+        case .ja: return .ja
+        case .zhHans: return .zhHans
+        case .zhHant: return .zhHant
+        case .es: return .es
+        case .de: return .de
+        case .fr: return .fr
         case .system:
-            if let first = preferredLanguages.first?.lowercased(), first.hasPrefix("ko") {
-                return .ko
+            for raw in preferredLanguages {
+                let lower = raw.lowercased()
+                if lower.hasPrefix("ko") { return .ko }
+                if lower.hasPrefix("ja") { return .ja }
+                if lower.hasPrefix("zh-hant") || lower.hasPrefix("zh-tw") || lower.hasPrefix("zh-hk") || lower.hasPrefix("zh-mo") {
+                    return .zhHant
+                }
+                if lower.hasPrefix("zh") { return .zhHans }
+                if lower.hasPrefix("es") { return .es }
+                if lower.hasPrefix("de") { return .de }
+                if lower.hasPrefix("fr") { return .fr }
+                if lower.hasPrefix("en") { return .en }
             }
             return .en
+        }
+    }
+
+    public func menuTitle(in current: ResolvedLanguage) -> String {
+        switch self {
+        case .system:
+            return L10n.t("settings.lang_system_auto", lang: current)
+        case .ko: return ResolvedLanguage.ko.nativeName
+        case .en: return ResolvedLanguage.en.nativeName
+        case .ja: return ResolvedLanguage.ja.nativeName
+        case .zhHans: return ResolvedLanguage.zhHans.nativeName
+        case .zhHant: return ResolvedLanguage.zhHant.nativeName
+        case .es: return ResolvedLanguage.es.nativeName
+        case .de: return ResolvedLanguage.de.nativeName
+        case .fr: return ResolvedLanguage.fr.nativeName
         }
     }
 }
@@ -56,16 +127,49 @@ public enum L10n {
         "sidebar.explore": "탐색",
         "sidebar.my_tools": "내 도구",
         "sidebar.search_hint": "빠른 검색...",
+        "sidebar.favorites": "즐겨찾기",
+        "sidebar.toggle": "사이드바 전환",
+        "sidebar.filter_tools": "도구 필터...",
+        "sidebar.add_from_store": "스토어에서 도구 추가...",
 
-        // Home Command Center
+        // Home Bento & Controls
         "home.greeting": "26종 네이티브 플래그십으로 Mac을 한곳에서",
         "home.subtitle": "필요한 플래그십 스튜디오만 가볍게 설치하고, 삭제할 때는 0 Byte로 완벽 정리됩니다",
         "home.health_ok": "Mac 상태 양호 · 잔여 파일 없음",
-        "home.starter_packs": "5대 플래그십 추천 팩",
+        "home.starter_packs": "추천 번들 팩",
         "home.my_tools": "설치된 도구 바로 열기",
         "home.quick_controls": "내장 시스템 빠른 제어",
-        "home.browse_store": "플래그십 26 둘러보기",
+        "home.browse_store": "공식 스토어 둘러보기",
         "home.make_with_ai": "AI로 도구 만들기",
+        "home.edit_layout": "레이아웃 편집",
+        "home.edit_done": "편집 완료",
+        "home.edit_hint": "카드 드래그로 이동 · 칩 클릭 또는 우하단 드래그로 크기 조절",
+        "home.widgets": "위젯",
+        "home.presets": "프리셋",
+        "home.autofit": "자동 맞춤",
+        "home.reset_layout": "기본 배치로 초기화",
+        "home.dark_mode": "다크 모드",
+        "home.keep_awake": "잠자기 방지",
+        "home.desktop": "바탕화면",
+        "home.applying": "적용 중...",
+        "home.flagships_count": "플래그십 %d/%d",
+        "home.memory": "메모리",
+        "home.power": "전력 · 배터리",
+        "home.charging": "충전 중",
+        "home.on_battery": "배터리 사용",
+        "home.ac_direct": "AC 직결",
+        "home.keep_awake_on": "잠자기 방지 켜짐",
+        "home.storage": "저장 공간",
+        "home.free_gb": "여유 %.0f GB",
+        "home.clipboard": "클립보드",
+        "home.copy_hint": "⌘C 복사 시 표시",
+        "home.local_ports": "로컬 포트",
+        "home.no_ports": "활성 포트 없음",
+        "home.window_snap": "윈도우 스냅",
+        "home.focus": "미팅 · 집중",
+        "home.deep_work": "딥워크 · 사운드스케이프",
+        "home.mute": "음소거",
+        "home.updates_feedback": "공지 · 피드백",
 
         // Common
         "common.install": "설치",
@@ -93,16 +197,25 @@ public enum L10n {
         "common.fast": "빠름",
         "common.safe": "안전",
         "common.open_settings": "시스템 설정 열기",
+        "common.details": "자세히",
+        "common.dismiss": "닫기",
+        "common.check_now": "확인",
 
-        // Runtime Labels
+        // Runtime & Module Header
         "runtime.native_flagship": "네이티브 스튜디오",
         "runtime.wasm": "WASI 샌드박스",
         "runtime.script": "커스텀 스크립트",
+        "module.pin_bar": "상태바 표시",
+        "module.pinned_bar": "상태바 고정됨",
+        "module.report_bug": "이 모듈 버그 신고",
+        "module.request_feature": "이 모듈 기능 추가 요청",
+        "module.favorite": "즐겨찾기",
+        "module.unfavorite": "즐겨찾기 해제",
 
         // Hub
         "hub.installed_modules": "설치된 도구",
         "hub.empty_title": "설치된 도구가 없습니다",
-        "hub.empty_subtitle": "스토어에서 공식 플래그십 26종이나 커스텀 도구를 원클릭으로 설치하세요",
+        "hub.empty_subtitle": "공식 스토어에서 26종 네이티브 플래그십을 원클릭으로 설치하세요",
         "hub.quick_install": "빠른 설치",
         "hub.select_module": "좌측에서 도구를 선택하세요",
         "hub.memory": "메모리",
@@ -111,24 +224,65 @@ public enum L10n {
         "hub.purge_zero_byte": "흔적 없이 삭제",
         "hub.backup_and_purge": "백업 후 삭제",
 
-        // Marketplace & Detail Sheet
+        // Marketplace & Curated Packs
         "marketplace.title": "스토어",
-        "marketplace.search_placeholder": "플래그십, 기능, 대체 앱 검색...",
+        "marketplace.search_placeholder": "기능·대체 앱 검색...",
         "marketplace.upload_pkg": "패키지 업로드",
         "marketplace.create_with_ai": "AI로 만들기",
         "marketplace.sync_remote": "원격 동기화",
         "marketplace.official": "플래그십",
         "marketplace.community": "커스텀",
-        "marketplace.tab_flagships": "플래그십 26",
+        "marketplace.tab_flagships": "공식 모듈",
+        "marketplace.tab_packs": "추천 팩",
         "marketplace.tab_installed": "설치됨",
         "marketplace.tab_custom": "커스텀",
         "marketplace.empty": "검색 결과가 없습니다",
+        "marketplace.empty_hint": "다른 검색어를 선택하거나 공식 스토어에 새 모듈을 신청해 보세요",
         "store.detail_replaces": "대체하는 상용 · 오픈소스 앱",
         "store.detail_safety": "보안 및 안전성 검증",
-        "store.pack_install": "한 번에 설치",
+        "store.safety_offline": "100% 오프라인 실행 — 외부 서버 전송 없음",
+        "store.safety_https": "허용된 HTTPS 도메인만 제한적으로 통신",
+        "store.safety_zero_byte": "삭제 시 볼트·캐시·설정 0 Bytes 완전 소거",
+        "store.safety_budget": "최대 메모리 예산 %d MB 단일 볼트 격리",
+        "store.pack_install": "팩 일괄 설치",
         "store.pack_installed": "모두 설치됨",
+        "store.saves_yr": "연 $%d 절감",
+        "store.request_module": "신규 모듈 신청",
+        "store.request_cta_title": "찾는 Mac 유틸리티가 스토어에 없나요?",
+        "store.request_cta_sub": "신규 모듈을 신청하면 검토·개발 후 공식 스토어에 무료로 추가합니다.",
+        "store.check_updates": "앱·모듈 업데이트 확인",
+        "pack.essentials.title": "Mac 필수 스타터 팩",
+        "pack.essentials.sub": "클립보드·창 스냅·배터리·클리너·디스플레이 5종을 한 번에 설치",
+        "pack.developer.title": "개발자 프로 팩",
+        "pack.developer.sub": "시스템 모니터·포트 스튜디오·클립보드·텍스트 확장·링크 라우터·창 관리",
+        "pack.desksetup.title": "하드웨어 · 데스크셋업 팩",
+        "pack.desksetup.sub": "MX 마우스 프로·디스플레이 DDC·오디오 믹서·입력기·배터리 가드",
+        "pack.creator.title": "크리에이터 · 집중 팩",
+        "pack.creator.sub": "캡처·색상 추출·미디어 최적화·PDF 스튜디오·미팅 집중·노치 선반",
 
-        // AI Studio
+        // Community, Announcements & Auto-Update
+        "community.center_title": "공지사항 · 업데이트 · 피드백 센터",
+        "community.announcements": "공지사항",
+        "community.mark_all_read": "모두 읽음",
+        "community.feedback_section": "피드백 · 신규 모듈 신청 · 오픈소스",
+        "community.report_bug": "버그 신고",
+        "community.feature_request": "기능 추가 요청",
+        "community.sponsors": "후원하기 (Sponsors)",
+        "community.email_support": "이메일 문의",
+        "community.app_update_title": "앱 자동 업데이트 (GitHub Releases)",
+        "community.update_check": "업데이트 확인",
+        "community.update_checking": "GitHub Releases 최신 버전을 확인하는 중...",
+        "community.update_latest": "최신 버전(v%@)을 사용 중입니다.",
+        "community.update_available": "새 버전 Modiv v%@ 출시됨",
+        "community.update_download": "v%@ 다운로드",
+        "community.update_open_installer": "설치 파일 열기",
+        "community.update_downloading": "업데이트 패키지 다운로드 및 SHA-256 검증 중...",
+        "community.sev_release": "출시",
+        "community.sev_warning": "주의",
+        "community.sev_event": "안내",
+        "community.sev_info": "공지",
+
+        // AI Studio (legacy test keys)
         "ai.title": "AI 스튜디오",
         "ai.engine": "AI 엔진",
         "ai.prompt_placeholder": "원하는 도구를 한 문장으로 말해보세요...",
@@ -146,37 +300,68 @@ public enum L10n {
 
         // Monitor & Vault
         "monitor.title": "성능 · 정리",
+        "monitor.subtitle": "설치된 도구별 메모리와 저장소 청정 상태를 실시간으로 확인합니다",
+        "monitor.optimize_ram": "메모리 즉시 최적화",
         "monitor.host_memory": "Modiv 메모리 사용량",
+        "monitor.host_memory_sub": "호스트 실측 메모리",
         "monitor.vault_size": "통합 보관함 용량",
         "monitor.plist_count": "시스템 잔여 설정 파일",
         "monitor.plist_zero": "0건 (완전 청정)",
+        "monitor.plist_clean_sub": "~/Library/Preferences 오염 없음",
         "monitor.per_module": "도구별 실시간 리소스",
+        "monitor.no_installed": "설치된 도구 없음 (0 B)",
         "monitor.purge_receipt": "최근 0-Byte 완전 삭제 기록",
         "monitor.no_purge_yet": "아직 삭제 기록이 없습니다",
+        "monitor.verified_zero": "0 Bytes 검증",
 
-        // Settings
+        // Settings & Onboarding
         "settings.title": "설정",
+        "settings.appearance_lang": "화면 테마 및 언어",
         "settings.appearance": "화면 테마",
         "settings.theme_system": "시스템",
         "settings.theme_light": "라이트",
         "settings.theme_dark": "다크",
         "settings.language": "표시 언어",
+        "settings.language_sub": "8개 언어 즉시 전환",
         "settings.lang_system": "시스템",
+        "settings.lang_system_auto": "시스템 자동",
         "settings.lang_ko": "한국어",
         "settings.lang_en": "English",
-        "settings.memory_saver": "메모리 절약 모드",
-        "settings.launch_at_login": "로그인 시 자동 시작",
-        "settings.ai_keys": "AI API 키 (키체인 보관)",
-        "settings.remote_registry": "원격 스토어 주소",
+        "settings.memory_saver": "초절전 메모리 모드",
+        "settings.memory_saver_sub": "글래스 단순화 · 상주 RAM 최소화",
+        "settings.shortcuts_menubar": "단축키 · 메뉴바",
+        "settings.updates_startup": "업데이트 · 자동 실행",
+        "settings.auto_check_app": "앱 시작 시 최신 버전 자동 확인",
+        "settings.auto_update_modules": "모듈 SemVer 자동 업데이트",
+        "settings.launch_at_login": "Mac 시작 시 자동 실행",
+        "settings.core_daemon": "상주 코어 엔진 분리 (UI 꺼도 무중단)",
+        "settings.permissions": "macOS 시스템 권한",
+        "settings.setup_tutorial": "권한 설정 튜토리얼",
+        "settings.community_card_title": "공지사항 · 피드백 · 오픈소스",
+        "settings.community_card_desc": "모든 기능은 무료 오픈소스입니다. 버그 신고나 신규 모듈 신청은 GitHub에서 검토 후 공식 스토어에 반영합니다.",
         "settings.self_uninstall": "Modiv 완전 제거",
+        "settings.self_uninstall_desc": "단일 볼트 구조로 삭제 시 Mac에 찌꺼기 파일이나 plist를 남기지 않습니다.",
         "settings.copy_tcc": "권한 초기화 명령 복사",
+        "settings.dry_run_purge": "제거 점검",
+        "onboarding.title": "Modiv 초기 시스템 권한 설정",
+        "onboarding.subtitle": "처음 한 번만 허용해 두면 26종 모든 도구를 팝업 없이 바로 사용할 수 있습니다",
 
         // Popover & Palette
         "popover.open_hub": "허브 열기",
         "popover.pure_paste_on": "서식 제거 켜짐",
         "popover.pure_paste_off": "서식 제거 꺼짐",
         "palette.placeholder": "플래그십, 시스템 제어, 클립보드 검색...",
-        "palette.empty": "일치하는 항목이 없습니다"
+        "palette.empty": "일치하는 항목이 없습니다",
+
+        // GitHub Star Support
+        "star.nudge_title": "설치한 %1$d개 모듈로 연간 약 $%2$d 유료 앱을 무료로 대체 중",
+        "star.nudge_sub": "Modiv는 100% 무료·광고 없는 MIT 오픈소스입니다. GitHub Star 한 번이 개발을 계속하게 만듭니다.",
+        "star.cta_button": "GitHub Star 누르기",
+        "star.already_starred": "이미 눌렀어요",
+        "star.thanks_toast": "GitHub 페이지가 열렸습니다 · 우측 상단 Star 버튼으로 응원해 주세요",
+        "star.hero_title": "무료 오픈소스 Modiv 응원하기",
+        "star.hero_sub": "계정 없음 · 광고 없음 · 삭제 0 Bytes — 도움이 되셨다면 GitHub Star 한 번 눌러주세요.",
+        "star.starred_badge": "Star 응원 감사해요"
     ]
 
     public static let enTable: [String: String] = [
@@ -190,16 +375,49 @@ public enum L10n {
         "sidebar.explore": "Explore",
         "sidebar.my_tools": "My Tools",
         "sidebar.search_hint": "Quick Search...",
+        "sidebar.favorites": "Favorites",
+        "sidebar.toggle": "Toggle Sidebar",
+        "sidebar.filter_tools": "Filter tools...",
+        "sidebar.add_from_store": "Add tools from Store...",
 
-        // Home Command Center
+        // Home Bento & Controls
         "home.greeting": "26 Native Flagship Studios, cleanly in one place",
         "home.subtitle": "Install only the flagship studios you need and remove them anytime with 0 Bytes left behind",
         "home.health_ok": "Mac healthy · Zero leftover files",
-        "home.starter_packs": "5 Flagship Suites",
+        "home.starter_packs": "Curated Starter Packs",
         "home.my_tools": "Quick Launch",
         "home.quick_controls": "Built-in Quick Controls",
-        "home.browse_store": "Explore 26 Flagships",
+        "home.browse_store": "Explore Official Store",
         "home.make_with_ai": "Build with AI",
+        "home.edit_layout": "Customize",
+        "home.edit_done": "Done",
+        "home.edit_hint": "Drag to move · Click size chip or drag corner to resize",
+        "home.widgets": "Widgets",
+        "home.presets": "Presets",
+        "home.autofit": "Auto-Fit",
+        "home.reset_layout": "Reset Layout",
+        "home.dark_mode": "Dark Mode",
+        "home.keep_awake": "Keep Awake",
+        "home.desktop": "Desktop",
+        "home.applying": "Applying...",
+        "home.flagships_count": "Flagships %d/%d",
+        "home.memory": "Memory",
+        "home.power": "Power",
+        "home.charging": "Charging",
+        "home.on_battery": "On Battery",
+        "home.ac_direct": "AC Direct",
+        "home.keep_awake_on": "Keep Awake Active",
+        "home.storage": "Storage",
+        "home.free_gb": "%.0f GB Free",
+        "home.clipboard": "Clipboard",
+        "home.copy_hint": "Copy with ⌘C",
+        "home.local_ports": "Ports",
+        "home.no_ports": "No active ports",
+        "home.window_snap": "Snap",
+        "home.focus": "Focus",
+        "home.deep_work": "Deep Work · Soundscape",
+        "home.mute": "Mute",
+        "home.updates_feedback": "Updates",
 
         // Common
         "common.install": "Install",
@@ -227,16 +445,25 @@ public enum L10n {
         "common.fast": "Fast",
         "common.safe": "Safe",
         "common.open_settings": "Open System Settings",
+        "common.details": "Details",
+        "common.dismiss": "Dismiss",
+        "common.check_now": "Check",
 
-        // Runtime Labels
+        // Runtime & Module Header
         "runtime.native_flagship": "Native Studio",
         "runtime.wasm": "WASI Sandbox",
         "runtime.script": "Custom Script",
+        "module.pin_bar": "Pin to Bar",
+        "module.pinned_bar": "In Menu Bar",
+        "module.report_bug": "Report Bug",
+        "module.request_feature": "Request Feature",
+        "module.favorite": "Favorite",
+        "module.unfavorite": "Unfavorite",
 
         // Hub
         "hub.installed_modules": "Installed Tools",
         "hub.empty_title": "No tools installed yet",
-        "hub.empty_subtitle": "Install any of the 26 flagship studios or custom plugins in one click",
+        "hub.empty_subtitle": "Install any of the 26 official native flagship studios in one click",
         "hub.quick_install": "Quick Install",
         "hub.select_module": "Select a tool from the sidebar",
         "hub.memory": "Memory",
@@ -245,24 +472,65 @@ public enum L10n {
         "hub.purge_zero_byte": "Clean Uninstall",
         "hub.backup_and_purge": "Backup & Remove",
 
-        // Marketplace & Detail Sheet
+        // Marketplace & Curated Packs
         "marketplace.title": "Store",
-        "marketplace.search_placeholder": "Search flagships, features, replaced apps...",
+        "marketplace.search_placeholder": "Search tools or replaced apps...",
         "marketplace.upload_pkg": "Import Package",
         "marketplace.create_with_ai": "Build with AI",
         "marketplace.sync_remote": "Sync Remote",
         "marketplace.official": "Flagship",
         "marketplace.community": "Custom",
-        "marketplace.tab_flagships": "Flagship 26",
+        "marketplace.tab_flagships": "Official",
+        "marketplace.tab_packs": "Packs",
         "marketplace.tab_installed": "Installed",
         "marketplace.tab_custom": "Custom",
         "marketplace.empty": "No matching tools",
+        "marketplace.empty_hint": "Try another keyword or request a new module for the official store",
         "store.detail_replaces": "Replaces Commercial & OSS Apps",
         "store.detail_safety": "Privacy & Safety Check",
-        "store.pack_install": "Install Suite",
+        "store.safety_offline": "100% offline — zero cloud tracking",
+        "store.safety_https": "Scoped HTTPS to allowlisted domains only",
+        "store.safety_zero_byte": "0 Bytes left behind on uninstall",
+        "store.safety_budget": "Single-vault isolated within %d MB budget",
+        "store.pack_install": "Install Pack",
         "store.pack_installed": "All Installed",
+        "store.saves_yr": "Saves $%d/yr",
+        "store.request_module": "Request Module",
+        "store.request_cta_title": "Missing a macOS utility you love?",
+        "store.request_cta_sub": "Request a new module — reviewed, built natively, and shipped free in the official store.",
+        "store.check_updates": "Check App & Module Updates",
+        "pack.essentials.title": "Mac Essentials Starter Pack",
+        "pack.essentials.sub": "Clipboard, Window Snap, Battery, Cleaner & Display DDC in 1 click",
+        "pack.developer.title": "Developer Pro Pack",
+        "pack.developer.sub": "System Monitor, DevOps Ports, Clipboard, Expander, Link Router & Window",
+        "pack.desksetup.title": "Hardware & Desk Setup Pack",
+        "pack.desksetup.sub": "MX Mouse Pro, Display DDC Pro, Audio Mixer, Input Pro & Battery Guard",
+        "pack.creator.title": "Creator & Focus Pack",
+        "pack.creator.sub": "Capture & Color, Media Optimizer, PDF Studio, Meeting Focus & Shelf",
 
-        // AI Studio
+        // Community, Announcements & Auto-Update
+        "community.center_title": "Announcements, Updates & Feedback",
+        "community.announcements": "Announcements",
+        "community.mark_all_read": "Mark All Read",
+        "community.feedback_section": "Feedback, Module Requests & Open Source",
+        "community.report_bug": "Report Bug",
+        "community.feature_request": "Request Feature",
+        "community.sponsors": "Sponsor",
+        "community.email_support": "Email Support",
+        "community.app_update_title": "App Auto-Update (GitHub Releases)",
+        "community.update_check": "Check Now",
+        "community.update_checking": "Checking GitHub Releases...",
+        "community.update_latest": "Up to date (v%@).",
+        "community.update_available": "New Modiv v%@ is available",
+        "community.update_download": "Download v%@",
+        "community.update_open_installer": "Open Installer",
+        "community.update_downloading": "Downloading & verifying SHA-256...",
+        "community.sev_release": "Release",
+        "community.sev_warning": "Notice",
+        "community.sev_event": "Update",
+        "community.sev_info": "Info",
+
+        // AI Studio (legacy test keys)
         "ai.title": "AI Studio",
         "ai.engine": "AI Engine",
         "ai.prompt_placeholder": "Describe the tool you want in one sentence...",
@@ -280,44 +548,88 @@ public enum L10n {
 
         // Monitor & Vault
         "monitor.title": "Performance",
+        "monitor.subtitle": "Real-time per-tool memory and zero-residue storage audit",
+        "monitor.optimize_ram": "Optimize RAM",
         "monitor.host_memory": "Modiv Memory Footprint",
+        "monitor.host_memory_sub": "Live host footprint",
         "monitor.vault_size": "Vault Storage Used",
         "monitor.plist_count": "System Leftover Plists",
         "monitor.plist_zero": "0 files (Clean)",
+        "monitor.plist_clean_sub": "Zero ~/Library/Preferences clutter",
         "monitor.per_module": "Per-Tool Resources",
+        "monitor.no_installed": "No installed tools (0 B)",
         "monitor.purge_receipt": "Last 0-Byte Clean Removal Receipt",
         "monitor.no_purge_yet": "No removal receipts yet",
+        "monitor.verified_zero": "0 Bytes Verified",
 
-        // Settings
+        // Settings & Onboarding
         "settings.title": "Settings",
+        "settings.appearance_lang": "Appearance & Language",
         "settings.appearance": "Appearance",
         "settings.theme_system": "System",
         "settings.theme_light": "Light",
         "settings.theme_dark": "Dark",
         "settings.language": "Language",
+        "settings.language_sub": "Instant 8-language switch",
         "settings.lang_system": "System",
+        "settings.lang_system_auto": "Auto (System)",
         "settings.lang_ko": "한국어",
         "settings.lang_en": "English",
-        "settings.memory_saver": "Memory Saver Mode",
+        "settings.memory_saver": "Memory Saver",
+        "settings.memory_saver_sub": "Simplify glass for ultra-low RAM",
+        "settings.shortcuts_menubar": "Shortcuts & Menu Bar",
+        "settings.updates_startup": "Updates & Startup",
+        "settings.auto_check_app": "Auto-Check App Updates",
+        "settings.auto_update_modules": "Auto-Update Modules",
         "settings.launch_at_login": "Launch at Login",
-        "settings.ai_keys": "AI API Keys (Keychain)",
-        "settings.remote_registry": "Remote Store URL",
+        "settings.core_daemon": "Core Engine Daemon (Always On)",
+        "settings.permissions": "macOS System Permissions",
+        "settings.setup_tutorial": "Setup Tutorial",
+        "settings.community_card_title": "Announcements & Community",
+        "settings.community_card_desc": "100% free & open source. Submit bugs or request new modules on GitHub for review and store release.",
         "settings.self_uninstall": "Clean Uninstall Modiv",
+        "settings.self_uninstall_desc": "Single-vault architecture leaves zero leftover files or plists.",
         "settings.copy_tcc": "Copy Reset Command",
+        "settings.dry_run_purge": "Dry-Run Purge",
+        "onboarding.title": "Modiv Permission Setup",
+        "onboarding.subtitle": "Grant permissions once to unlock all 26 flagship studios seamlessly",
 
         // Popover & Palette
         "popover.open_hub": "Open Hub",
         "popover.pure_paste_on": "Plain Paste On",
         "popover.pure_paste_off": "Plain Paste Off",
         "palette.placeholder": "Search flagships, quick actions, clipboard...",
-        "palette.empty": "No matching results"
+        "palette.empty": "No matching results",
+
+        // GitHub Star Support
+        "star.nudge_title": "Replacing ~$%2$d/yr of paid apps with %1$d free modules",
+        "star.nudge_sub": "Modiv is 100% free, ad-free MIT open source. A quick GitHub Star helps more Mac users discover it.",
+        "star.cta_button": "Star on GitHub",
+        "star.already_starred": "Already Starred",
+        "star.thanks_toast": "Opened GitHub · Click Star at the top right to support Modiv",
+        "star.hero_title": "Support Free Open-Source Modiv",
+        "star.hero_sub": "No accounts, no ads, 0-byte uninstall — drop a GitHub Star if Modiv saves you time or RAM.",
+        "star.starred_badge": "Thanks for Starring"
     ]
 
-    public static func t(_ key: String, lang: ResolvedLanguage) -> String {
+    public static func table(for lang: ResolvedLanguage) -> [String: String] {
         switch lang {
-        case .ko: return koTable[key] ?? enTable[key] ?? key
-        case .en: return enTable[key] ?? koTable[key] ?? key
+        case .ko: return koTable
+        case .en: return enTable
+        case .ja: return L10nExtraTables.jaTable
+        case .zhHans: return L10nExtraTables.zhHansTable
+        case .zhHant: return L10nExtraTables.zhHantTable
+        case .es: return L10nExtraTables.esTable
+        case .de: return L10nExtraTables.deTable
+        case .fr: return L10nExtraTables.frTable
         }
+    }
+
+    public static func t(_ key: String, lang: ResolvedLanguage) -> String {
+        if let hit = table(for: lang)[key] {
+            return hit
+        }
+        return enTable[key] ?? koTable[key] ?? key
     }
 
     public static func tf(_ key: String, lang: ResolvedLanguage, _ args: CVarArg...) -> String {
@@ -325,163 +637,84 @@ public enum L10n {
         return String(format: format, arguments: args)
     }
 
+    public static func replacesBadge(app: String, lang: ResolvedLanguage) -> String {
+        switch lang {
+        case .ko: return "\(app) 대체"
+        case .en: return "vs \(app)"
+        case .ja: return "\(app) 代替"
+        case .zhHans: return "替代 \(app)"
+        case .zhHant: return "替代 \(app)"
+        case .es: return "vs \(app)"
+        case .de: return "vs \(app)"
+        case .fr: return "vs \(app)"
+        }
+    }
+
+    public static func localizedModuleTagline(id: String, lang: ResolvedLanguage, fallback: String) -> String {
+        if let localized = L10nModuleCatalogExtra.tagline(for: id, lang: lang) {
+            return localized
+        }
+        return fallback
+    }
+
     public static func localizedModuleMeta(id: String, lang: ResolvedLanguage, fallback: ModivManifest? = nil) -> LocalizedModuleMeta {
+        if lang != .ko && lang != .en,
+           let extra = L10nModuleCatalogExtra.meta(for: id, lang: lang) {
+            return extra
+        }
+
         let table: [String: (ko: LocalizedModuleMeta, en: LocalizedModuleMeta)] = [
             FlagshipCatalog.clipboardID: (
-                LocalizedModuleMeta(
-                    name: "클립보드 프로",
-                    subtitle: "멀티 UTI 핀보드 · FTS5 즉시 검색 · Vision OCR · Pure Paste",
-                    category: "생산성"
-                ),
-                LocalizedModuleMeta(
-                    name: "Clipboard Pro",
-                    subtitle: "Multi-UTI pinboards, FTS5 search, Vision OCR & Pure Paste",
-                    category: "Productivity"
-                )
+                LocalizedModuleMeta(name: "클립보드 프로", subtitle: "멀티 UTI 핀보드 · FTS5 즉시 검색 · Vision OCR · Pure Paste", category: "생산성"),
+                LocalizedModuleMeta(name: "Clipboard Pro", subtitle: "Multi-UTI pinboards, FTS5 search, Vision OCR & Pure Paste", category: "Productivity")
             ),
             FlagshipCatalog.statsID: (
-                LocalizedModuleMeta(
-                    name: "시스템 모니터 프로",
-                    subtitle: "P/E 코어 · 전력(W)·온도 · 네트워크·SSD · 마이크/웹캠 프라이버시",
-                    category: "시스템"
-                ),
-                LocalizedModuleMeta(
-                    name: "Stats Pro",
-                    subtitle: "P/E cores, power & thermals, net/SSD & mic/camera privacy",
-                    category: "System"
-                )
+                LocalizedModuleMeta(name: "시스템 모니터 프로", subtitle: "P/E 코어 · 전력(W)·온도 · 네트워크·SSD · 마이크/웹캠 프라이버시", category: "시스템"),
+                LocalizedModuleMeta(name: "Stats Pro", subtitle: "P/E cores, power & thermals, net/SSD & mic/camera privacy", category: "System")
             ),
             FlagshipCatalog.cleanerID: (
-                LocalizedModuleMeta(
-                    name: "Mac 클리너·디스크 맵",
-                    subtitle: "Sunburst 디스크 맵 · 휴지통 Sentinel · 개발자 캐시 · 앱 업데이트",
-                    category: "시스템"
-                ),
-                LocalizedModuleMeta(
-                    name: "Deep Cleaner",
-                    subtitle: "Sunburst disk map, Trash Sentinel, dev caches & app updates",
-                    category: "System"
-                )
+                LocalizedModuleMeta(name: "Mac 클리너·디스크 맵", subtitle: "Sunburst 디스크 맵 · 휴지통 Sentinel · 개발자 캐시 · 앱 업데이트", category: "시스템"),
+                LocalizedModuleMeta(name: "Deep Cleaner", subtitle: "Sunburst disk map, Trash Sentinel, dev caches & app updates", category: "System")
             ),
             FlagshipCatalog.captureID: (
-                LocalizedModuleMeta(
-                    name: "캡처·Vision OCR",
-                    subtitle: "화면 캡처·주석·핀 고정 · 0.3초 OCR·스포이드 · 자동 미디어 압축",
-                    category: "미디어"
-                ),
-                LocalizedModuleMeta(
-                    name: "Capture & OCR",
-                    subtitle: "ScreenCaptureKit annotations, Vision OCR & media optimizer",
-                    category: "Media"
-                )
+                LocalizedModuleMeta(name: "캡처·Vision OCR", subtitle: "화면 캡처·주석·핀 고정 · 0.3초 OCR·스포이드 · 자동 미디어 압축", category: "미디어"),
+                LocalizedModuleMeta(name: "Capture & OCR", subtitle: "ScreenCaptureKit annotations, Vision OCR & media optimizer", category: "Media")
             ),
             FlagshipCatalog.shelfID: (
-                LocalizedModuleMeta(
-                    name: "파일 선반·노치 허브",
-                    subtitle: "드래그 흔들기 선반 · 노치 미디어 HUD · LAN 공유 · 메뉴바 정리",
-                    category: "생산성"
-                ),
-                LocalizedModuleMeta(
-                    name: "Notch & Shelf",
-                    subtitle: "Shake drop shelf, Dynamic Island HUD, LAN share & menu bar",
-                    category: "Productivity"
-                )
+                LocalizedModuleMeta(name: "파일 선반·노치 허브", subtitle: "드래그 흔들기 선반 · 노치 미디어 HUD · LAN 공유 · 메뉴바 정리", category: "생산성"),
+                LocalizedModuleMeta(name: "Notch & Shelf", subtitle: "Shake drop shelf, Dynamic Island HUD, LAN share & menu bar", category: "Productivity")
             ),
             FlagshipCatalog.displayID: (
-                LocalizedModuleMeta(
-                    name: "디스플레이 DDC",
-                    subtitle: "외장 모니터 밝기·명암·입력 전환 · 키 라우팅 · HiDPI · 가상 화면",
-                    category: "하드웨어"
-                ),
-                LocalizedModuleMeta(
-                    name: "Display DDC Pro",
-                    subtitle: "External DDC/CI brightness, inputs, HiDPI & virtual display",
-                    category: "Hardware"
-                )
+                LocalizedModuleMeta(name: "디스플레이 DDC", subtitle: "외장 모니터 밝기·명암·입력 전환 · RGB·HDR·공장 초기화 · HiDPI", category: "하드웨어"),
+                LocalizedModuleMeta(name: "Display DDC Pro", subtitle: "External DDC/CI sync, RGB/HDR/ICC, factory reset & HiDPI", category: "Hardware")
             ),
             FlagshipCatalog.audioID: (
-                LocalizedModuleMeta(
-                    name: "오디오 믹서 프로",
-                    subtitle: "앱별 ProcessTap 볼륨·VU 미터 · 10밴드 EQ · 에어팟 마이크 고정",
-                    category: "오디오"
-                ),
-                LocalizedModuleMeta(
-                    name: "Audio Mixer Pro",
-                    subtitle: "Per-app ProcessTap mixer, 10-band EQ & AirPods mic lock",
-                    category: "Audio"
-                )
+                LocalizedModuleMeta(name: "오디오 믹서 프로", subtitle: "앱별 ProcessTap 볼륨·VU 미터 · 10밴드 EQ · 에어팟 마이크 고정", category: "오디오"),
+                LocalizedModuleMeta(name: "Audio Mixer Pro", subtitle: "Per-app ProcessTap mixer, 10-band EQ & AirPods mic lock", category: "Audio")
             ),
             FlagshipCatalog.powerID: (
-                LocalizedModuleMeta(
-                    name: "배터리·전력 프로",
-                    subtitle: "실시간 Power Flow(W) · 충전 상한·세일링 · 조건부 잠자기 방지",
-                    category: "하드웨어"
-                ),
-                LocalizedModuleMeta(
-                    name: "Battery Guard",
-                    subtitle: "Live Power Flow, charge limit sailing & smart Keep Awake",
-                    category: "Hardware"
-                )
+                LocalizedModuleMeta(name: "배터리·전력 프로", subtitle: "실시간 Power Flow(W) · 충전 상한·세일링 · 조건부 잠자기 방지", category: "하드웨어"),
+                LocalizedModuleMeta(name: "Battery Guard", subtitle: "Live Power Flow, charge limit sailing & smart Keep Awake", category: "Hardware")
             ),
             FlagshipCatalog.windowID: (
-                LocalizedModuleMeta(
-                    name: "윈도우·스위처",
-                    subtitle: "AltTab 라이브 썸네일 · Loop 래디얼 · 20종 스냅 · 워크스페이스",
-                    category: "창 관리"
-                ),
-                LocalizedModuleMeta(
-                    name: "Window Studio",
-                    subtitle: "Live AltTab thumbnails, Loop radial menu & 20 snap layouts",
-                    category: "Windows"
-                )
+                LocalizedModuleMeta(name: "윈도우·스위처", subtitle: "가장자리 드래그 스냅 · 17종 단축키 · AltTab 썸네일 · 워크스페이스", category: "창 관리"),
+                LocalizedModuleMeta(name: "Window Studio", subtitle: "Drag-to-edge snap, 17 shortcuts, AltTab switcher & layouts", category: "Windows")
             ),
             FlagshipCatalog.meetingID: (
-                LocalizedModuleMeta(
-                    name: "캘린더·미팅·집중",
-                    subtitle: "50종 화상회의 참가 · 1분 전 알림 · 타임존 · 포모도로·사운드스케이프",
-                    category: "협업"
-                ),
-                LocalizedModuleMeta(
-                    name: "Calendar & Focus",
-                    subtitle: "50+ meeting links, 1-min alerts, Pomodoro & DSP soundscapes",
-                    category: "Collaboration"
-                )
+                LocalizedModuleMeta(name: "캘린더·미팅·집중", subtitle: "50종 화상회의 참가 · 1분 전 알림 · 타임존 · 포모도로·사운드스케이프", category: "협업"),
+                LocalizedModuleMeta(name: "Calendar & Focus", subtitle: "50+ meeting links, 1-min alerts, Pomodoro & DSP soundscapes", category: "Collaboration")
             ),
             FlagshipCatalog.inputID: (
-                LocalizedModuleMeta(
-                    name: "한영·마우스 정밀",
-                    subtitle: "앱·URL별 한영 자동 전환 · 커서 배지 · 외장 휠 반전·관성 스크롤",
-                    category: "입력"
-                ),
-                LocalizedModuleMeta(
-                    name: "Input Precision",
-                    subtitle: "Per-app/URL IME switch, caret badge & mouse scroll inertia",
-                    category: "Input"
-                )
+                LocalizedModuleMeta(name: "한영·마우스 정밀", subtitle: "앱·URL별 한영 자동 전환 · 커서 배지 · 외장 휠 반전·관성 스크롤", category: "입력"),
+                LocalizedModuleMeta(name: "Input Precision", subtitle: "Per-app/URL IME switch, caret badge & mouse scroll inertia", category: "Input")
             ),
             FlagshipCatalog.devportsID: (
-                LocalizedModuleMeta(
-                    name: "로컬 포트·Docker",
-                    subtitle: "libproc 포트·Git 컨텍스트 · Docker/OrbStack · Homebrew · 소켓",
-                    category: "개발자"
-                ),
-                LocalizedModuleMeta(
-                    name: "DevOps Hub",
-                    subtitle: "libproc ports, Git context, Docker/OrbStack & Brew services",
-                    category: "Developer"
-                )
+                LocalizedModuleMeta(name: "로컬 포트·Docker", subtitle: "libproc 포트·Git 컨텍스트 · Docker/OrbStack · Homebrew · 소켓", category: "개발자"),
+                LocalizedModuleMeta(name: "DevOps Hub", subtitle: "libproc ports, Git context, Docker/OrbStack & Brew services", category: "Developer")
             ),
             FlagshipCatalog.mxMouseID: (
-                LocalizedModuleMeta(
-                    name: "MX 마우스 프로",
-                    subtitle: "MX Master 3/3S HID++ 2.0 하드웨어 DPI · MagSpeed · 엄지 제스처 · Logi 대체",
-                    category: "하드웨어"
-                ),
-                LocalizedModuleMeta(
-                    name: "MX Mouse Pro",
-                    subtitle: "MX Master 3/3S HID++ 2.0 DPI, MagSpeed, thumb gestures & Logi replacement",
-                    category: "Hardware"
-                )
+                LocalizedModuleMeta(name: "MX 마우스 프로", subtitle: "MX Master 3/3S HID++ 2.0 하드웨어 DPI · MagSpeed · 엄지 제스처 · Logi 대체", category: "하드웨어"),
+                LocalizedModuleMeta(name: "MX Mouse Pro", subtitle: "MX Master 3/3S HID++ 2.0 DPI, MagSpeed, thumb gestures & Logi replacement", category: "Hardware")
             ),
             FlagshipCatalog.autoFolderID: (
                 LocalizedModuleMeta(name: "오토 폴더 · 리네임", subtitle: "FSEvents 폴더 자동 정리 · 정규식 일괄 리네임 · 원클릭 롤백", category: "생산성"),
@@ -543,7 +776,7 @@ public enum L10n {
         return LocalizedModuleMeta(
             name: fallback?.name ?? id,
             subtitle: fallback?.subtitle ?? "",
-            category: fallback?.category ?? (lang == .ko ? "커스텀" : "Custom")
+            category: fallback?.category ?? t("marketplace.community", lang: lang)
         )
     }
 }

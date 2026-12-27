@@ -90,10 +90,10 @@ struct PermissionOnboardingView: View {
                     .clipShape(M.shape(10))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(isKo ? "Modiv 초기 시스템 권한 설정" : "Modiv Permission Setup")
+                    Text(appState.t("onboarding.title"))
                         .font(M.Fonts.hero)
                         .foregroundStyle(M.ink)
-                    Text(isKo ? "처음 한 번만 허용해 두면 26종 모든 도구를 팝업 없이 바로 사용할 수 있습니다" : "Grant permissions once to unlock all 26 flagship studios seamlessly")
+                    Text(appState.t("onboarding.subtitle"))
                         .font(M.Fonts.caption)
                         .foregroundStyle(M.sub)
                 }
@@ -288,7 +288,8 @@ struct PermissionOnboardingView: View {
                     Text(isKo ? item.usedByKo : item.usedByEn)
                         .font(M.Fonts.caption)
                         .foregroundStyle(M.accent)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer()
@@ -511,7 +512,10 @@ struct ModulePermissionBanner: View {
         }
         .onAppear { refreshMissing() }
         .onChange(of: manifest.id) { _, _ in refreshMissing() }
-        .onReceive(pollTimer) { _ in refreshMissing() }
+        .onReceive(pollTimer) { _ in
+            guard !missing.isEmpty || appState.pendingPermissionRestart else { return }
+            refreshMissing()
+        }
     }
 
     private func refreshMissing() {

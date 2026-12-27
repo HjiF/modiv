@@ -143,6 +143,54 @@ final class WindowOverlayController: ObservableObject {
         }
     }
 
+    // MARK: - Rectangle-Style Drag-to-Edge Live Glass Preview & Commit
+
+    func updateDragSnapPreview(displayIndex: Int?, preset: String?, lang: ResolvedLanguage) {
+        ghostHideTask?.cancel()
+        guard let preset else {
+            if !isAltTabVisible {
+                dismiss()
+            }
+            return
+        }
+        let screens = NSScreen.screens
+        let targetScreen: NSScreen?
+        if let displayIndex, screens.indices.contains(displayIndex) {
+            targetScreen = screens[displayIndex]
+        } else {
+            targetScreen = NSScreen.main ?? screens.first
+        }
+        guard let s = targetScreen else { return }
+
+        isAltTabVisible = false
+        ghostPreset = preset
+        let res = LoopRadialResolution(preset: preset, angleDegrees: 0, distance: 0, isCenterZone: preset == "maximize")
+
+        OverlayPanelManager.shared.show(
+            slot: .windowOverlay,
+            frame: s.frame,
+            activates: false,
+            ignoresMouseEvents: true,
+            onEscape: { [weak self] in self?.dismiss() }
+        ) {
+            LoopAndGhostOverlayView(
+                screenFrame: s.frame,
+                visibleFrame: s.visibleFrame,
+                origin: CGPoint(x: s.frame.midX, y: s.frame.midY),
+                cursor: CGPoint(x: s.frame.midX, y: s.frame.midY),
+                resolution: res,
+                showRadialWheel: false,
+                gapPx: CGFloat(WindowBroker.shared.windowGapPx),
+                lang: lang
+            )
+        }
+    }
+
+    func commitDragSnap(pid: Int32, preset: String, displayIndex: Int?) {
+        dismiss()
+        _ = WindowBroker.shared.snapWindow(pid: pid, preset: preset, displayIndex: displayIndex)
+    }
+
     func showSnapGhostPreview(preset: String, lang: ResolvedLanguage, duration: TimeInterval = 0.72) {
         isAltTabVisible = false
         ghostPreset = preset

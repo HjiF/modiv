@@ -84,19 +84,24 @@ public struct MXMouseFlagshipModule: FlagshipStudioModule {
             try? vault.setKV(pluginID: pid, key: "mx_mouse_settings_json", value: json)
         }
         let savedJSON = try? vault.getKV(pluginID: pid, key: "mx_mouse_settings_json")
-        let migratedV3 = (try? vault.getKV(pluginID: pid, key: "mx_logi_exact_v3")) == "1"
+        let migratedV5 = (try? vault.getKV(pluginID: pid, key: "mx_scroll_scale_v5")) == "1"
         if let json = savedJSON, !json.isEmpty {
             MXPointerScrollEngine.shared.importSettingsJSON(json)
         }
         MXMouseLiveMonitor.shared.bindEngine()
         MXPointerScrollEngine.shared.start()
-        if !migratedV3 || savedJSON == nil || savedJSON?.isEmpty == true {
-            // Logitech 공식 C++ 수식(-1..+1 -> DPI 1500 / 휠 70% / 엄지 65% / SmartShift / 커널 가속 무간섭) 1회 자동 동기화
-            if MXPointerScrollEngine.shared.importExactFromLogiOptionsPlus(forceRestoreHardwareDPI: true) != nil {
-                try? vault.setKV(pluginID: pid, key: "mx_logi_exact_v3", value: "1")
-            }
-        } else {
-            MXPointerScrollEngine.shared.repairStaleSystemScalingIfNeeded()
+        if !migratedV5 || savedJSON == nil || savedJSON?.isEmpty == true {
+            // 50%(1.0x) 네이티브 직결 + HiRes 8x 폭주 방지(false) 1회 마이그레이션
+            let cur = MXPointerScrollEngine.shared.currentSettings()
+            MXPointerScrollEngine.shared.updateSettings({ s in
+                s.hiResWheelEnabled = false
+                if savedJSON == nil || savedJSON?.isEmpty == true || abs(cur.scrollSpeedMultiplier - 1.0) < 0.01 {
+                    s.scrollEngineMode = .hiresRaw
+                    s.scrollSpeedMultiplier = 0.50
+                    s.pointerSpeedGain = 1.0
+                }
+            }, syncHardware: false, applySystemPointer: false)
+            try? vault.setKV(pluginID: pid, key: "mx_scroll_scale_v5", value: "1")
         }
         MXMouseLiveMonitor.shared.refreshFromEngine()
     }
@@ -325,9 +330,10 @@ struct MXMouseStudioView: View {
                 cloneFromLogiOptionsPlus()
             }
 
-            Action("bolt.horizontal.fill", isKo ? "하드웨어 적용" : "Sync", kind: .primary) {
+            Action("bolt.horizontal.fill", isKo ? "재동기화" : "Resync", kind: .soft) {
                 syncHardwareNow()
             }
+            .help(isKo ? "모든 설정은 변경 즉시 실시간 자동 적용됩니다. 펌웨어 전체 재동기화가 필요할 때만 누르세요." : "All settings apply live automatically. Click only for full firmware resync.")
         }
         .padding(.horizontal, 14)
         .frame(height: 46)
@@ -708,9 +714,10 @@ struct MXMouseStudioView: View {
                         }
                     }
 
+                    let gainPreview = MXMagSpeedScrollState.logiScrollPercentToGain(settings.scrollSpeedMultiplier)
                     sliderRow(
-                        title: isKo ? "스크롤 속도 (Logi 0~100%)" : "Scroll Speed (Logi %)",
-                        valueLabel: "\(Int((settings.scrollSpeedMultiplier * 100).rounded()))%",
+                        title: isKo ? "스크롤 속도 (50% = macOS 기본 1.0x)" : "Scroll Speed (50% = 1.0x Native)",
+                        valueLabel: "\(Int((settings.scrollSpeedMultiplier * 100).rounded()))% (\(String(format: "%.1fx", gainPreview)))",
                         value: Binding(
                             get: { settings.scrollSpeedMultiplier },
                             set: { v in commitSettings(syncHW: false) { $0.scrollSpeedMultiplier = v } }
@@ -719,15 +726,40 @@ struct MXMouseStudioView: View {
                         step: 0.05
                     )
 
+                    sliderRow(
+                        title: isKo ? "천천히 굴릴 때 이동량 (저속 부스트 · 고속 유지)" : "Low-Speed Scroll Boost (Preserves Fast Flick)",
+                        valueLabel: settings.lowSpeedScrollBoost <= 1.02
+                            ? (isKo ? "1.0x (기본)" : "1.0x (Default)")
+                            : String(format: "%.1fx", settings.lowSpeedScrollBoost),
+                        value: Binding(
+                            get: { settings.lowSpeedScrollBoost },
+                            set: { v in commitSettings(syncHW: false) { $0.lowSpeedScrollBoost = v } }
+                        ),
+                        range: 1.0...10.0,
+                        step: 0.5
+                    )
+
                     HStack(spacing: 10) {
                         FlagshipToggleRow(
                             icon: "bolt.circle.fill",
                             tint: FlagshipPalette.amber,
                             title: isKo ? "SmartShift 자동 프리 스핀" : "SmartShift",
-                            subtitle: isKo ? "감도 \(settings.smartShiftSensitivity)% · 0x2110/2111" : "Sens \(settings.smartShiftSensitivity)%",
+                            subtitle: isKo ? "감도 \(settings.smartShiftSensitivity)% · 래칫 자동 전환" : "Sens \(settings.smartShiftSensitivity)%",
                             isOn: Binding(
                                 get: { settings.smartShiftEnabled },
-                                set: { v in commitSettings { $0.smartShiftEnabled = v } }
+                                set: { v in
+                                    commitSettings(syncHW: false) { s in
+                                        s.smartShiftEnabled = v
+                                        if v { s.wheelPhysicalMode = .ratchet }
+                                    }
+                                    let updated = MXPointerScrollEngine.shared.currentSettings()
+                                    LogitechHIDPPBroker.shared.setSmartShiftAsync(
+                                        wheelMode: updated.wheelPhysicalMode,
+                                        enabled: updated.smartShiftEnabled,
+                                        sensitivity: updated.smartShiftSensitivity,
+                                        torque: updated.smartShiftTorque
+                                    )
+                                }
                             )
                         )
                         FlagshipToggleRow(
@@ -749,7 +781,21 @@ struct MXMouseStudioView: View {
                             valueLabel: "\(settings.smartShiftSensitivity)%",
                             value: Binding(
                                 get: { Double(settings.smartShiftSensitivity) },
-                                set: { v in commitSettings { $0.smartShiftSensitivity = Int(v.rounded()) } }
+                                set: { v in
+                                    let sens = Int(v.rounded())
+                                    commitSettings(syncHW: false) { s in
+                                        s.smartShiftEnabled = true
+                                        s.wheelPhysicalMode = .ratchet
+                                        s.smartShiftSensitivity = sens
+                                    }
+                                    let updated = MXPointerScrollEngine.shared.currentSettings()
+                                    LogitechHIDPPBroker.shared.setSmartShiftAsync(
+                                        wheelMode: .ratchet,
+                                        enabled: true,
+                                        sensitivity: sens,
+                                        torque: updated.smartShiftTorque
+                                    )
+                                }
                             ),
                             range: 10...100,
                             step: 1

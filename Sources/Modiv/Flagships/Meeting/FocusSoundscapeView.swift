@@ -363,7 +363,7 @@ struct FocusSoundscapeView: View {
                     FlagshipToggleRow(
                         icon: "play.circle",
                         tint: FlagshipPalette.primary,
-                        title: isKo ? "집중 시 자동 페이드 인" : "Fade In on Focus",
+                        title: isKo ? "집중 자동 재생" : "Auto Play on Focus",
                         isOn: Binding(
                             get: { store.autoFadeInOnFocus },
                             set: { store.setAutoFadeInOnFocus($0) }
@@ -372,7 +372,7 @@ struct FocusSoundscapeView: View {
                     FlagshipToggleRow(
                         icon: "video.slash",
                         tint: FlagshipPalette.cyan,
-                        title: isKo ? "회의 참가 시 페이드 아웃" : "Fade Out on Join",
+                        title: isKo ? "회의 자동 음소거" : "Auto Mute on Call",
                         isOn: Binding(
                             get: { store.autoFadeOutOnJoin },
                             set: { store.setAutoFadeOutOnJoin($0) }

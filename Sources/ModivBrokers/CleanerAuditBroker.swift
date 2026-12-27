@@ -315,16 +315,33 @@ public final class CleanerAuditBroker: @unchecked Sendable {
         return results
     }
 
-    /// 번들 ID 기반 ~/Library 8개 영역 잔여물 실측.
+    /// 번들 ID 기반 앱 본체(.app) + ~/Library 9개 영역 + /Library 시스템 잔여물(LaunchAgents/Daemons/Application Support) 실측.
     /// 공유 Group Containers 및 개인 문서(Documents/Desktop/Downloads)는 절대 포함하지 않음.
-    public func inspectApp(bundleID: String, appName: String? = nil) -> [AppArtifactEntry] {
+    public func inspectApp(bundleID: String, appName: String? = nil, appPath: String? = nil) -> [AppArtifactEntry] {
         guard !bundleID.isEmpty else { return [] }
         let fm = FileManager.default
         let lowerID = bundleID.lowercased()
         let lowerName = appName?.lowercased()
+        let compactName = lowerName?.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "+", with: "plus")
         var found: [AppArtifactEntry] = []
+        var seenPaths = Set<String>()
 
-        for subdir in Self.allowedLibrarySubdirs {
+        func appendIfValid(category: String, url: URL) {
+            let std = url.standardizedFileURL.path
+            guard !seenPaths.contains(std), !isProtectedPath(std), fm.fileExists(atPath: std) else { return }
+            seenPaths.insert(std)
+            let size = diskScanner.fastDirectorySize(at: url, maxEntries: 15_000)
+            found.append(AppArtifactEntry(category: category, path: std, sizeBytes: size))
+        }
+
+        // 0. 앱 본체 (.app)
+        if let appPath, !appPath.isEmpty, lowerID != "app.ezbuilder.modiv" {
+            appendIfValid(category: "앱 본체 (.app)", url: URL(fileURLWithPath: appPath))
+        }
+
+        // 1. 사용자 ~/Library 8개 영역 + LaunchAgents
+        let userSubdirs = Self.allowedLibrarySubdirs + ["LaunchAgents"]
+        for subdir in userSubdirs {
             let base = libraryDir.appendingPathComponent(subdir)
             guard let items = try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
                 continue
@@ -336,13 +353,72 @@ public final class CleanerAuditBroker: @unchecked Sendable {
                     || fileName == "\(lowerID).savedstate"
                     || fileName.hasPrefix("\(lowerID).")
                 let matchesName = (lowerName != nil && !lowerName!.isEmpty && fileName == lowerName!)
+                    || (compactName != nil && !compactName!.isEmpty && fileName == compactName!)
                 if matchesID || matchesName {
-                    let size = directorySize(at: item)
-                    found.append(AppArtifactEntry(category: subdir, path: item.path, sizeBytes: size))
+                    appendIfValid(category: subdir, url: item)
                 }
             }
         }
-        found.sort { $0.sizeBytes > $1.sizeBytes }
+
+        // 2. 시스템 /Library 영역 (LaunchAgents / LaunchDaemons / Application Support / Preferences)
+        let systemTargets: [(label: String, path: String)] = [
+            ("시스템 LaunchAgents", "/Library/LaunchAgents"),
+            ("시스템 LaunchDaemons", "/Library/LaunchDaemons"),
+            ("시스템 Application Support", "/Library/Application Support"),
+            ("시스템 Preferences", "/Library/Preferences")
+        ]
+        for target in systemTargets {
+            let base = URL(fileURLWithPath: target.path)
+            guard let items = try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+                continue
+            }
+            for item in items {
+                let fileName = item.lastPathComponent.lowercased()
+                let matchesID = fileName == lowerID
+                    || fileName == "\(lowerID).plist"
+                    || fileName.hasPrefix("\(lowerID).")
+                let matchesName = (lowerName != nil && !lowerName!.isEmpty && fileName == lowerName!)
+                    || (compactName != nil && !compactName!.isEmpty && fileName == compactName!)
+                if matchesID || matchesName {
+                    appendIfValid(category: target.label, url: item)
+                }
+            }
+        }
+
+        // Logi Options+ 전용 시스템 서브폴더 및 동반 유틸리티/에이전트 전수 탐지
+        if lowerID.contains("logi.optionsplus") || lowerID.contains("logi.pluginservice") {
+            let logiPaths = [
+                ("시스템 데몬 지원", "/Library/Application Support/Logitech.localized/LogiOptionsPlus"),
+                ("시스템 설정", "/Library/Application Support/Logitech.localized/LogiOptionsPlus.app"),
+                ("시스템 데몬 지원", "/Library/Application Support/Logitech.localized/LogiRightSightForWebcams"),
+                ("동반 유틸리티", "/Applications/Utilities/LogiPluginService.app"),
+                ("동반 드라이버", "/Applications/Utilities/Logi Options+ Driver Installer.bundle"),
+                ("시스템 LaunchAgents", "/Library/LaunchAgents/com.logitech.LogiRightSight.Agent.plist")
+            ]
+            for (label, p) in logiPaths {
+                appendIfValid(category: label, url: URL(fileURLWithPath: p))
+            }
+        }
+
+        // 3. /Applications/Utilities 동반 헬퍼 앱 탐지
+        let utilsDir = URL(fileURLWithPath: "/Applications/Utilities")
+        if let utilItems = try? fm.contentsOfDirectory(at: utilsDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for item in utilItems {
+                let fileName = item.lastPathComponent.lowercased()
+                let matchesID = fileName.contains(lowerID)
+                let matchesName = (lowerName != nil && !lowerName!.isEmpty && fileName.contains(lowerName!))
+                    || (compactName != nil && !compactName!.isEmpty && fileName.contains(compactName!))
+                if matchesID || matchesName {
+                    appendIfValid(category: "동반 유틸리티", url: item)
+                }
+            }
+        }
+
+        found.sort { a, b in
+            if a.category == "앱 본체 (.app)" && b.category != "앱 본체 (.app)" { return true }
+            if b.category == "앱 본체 (.app)" && a.category != "앱 본체 (.app)" { return false }
+            return a.sizeBytes > b.sizeBytes
+        }
         return found
     }
 
@@ -415,6 +491,192 @@ public final class CleanerAuditBroker: @unchecked Sendable {
             "freed_bytes": freedBytes,
             "freed_mb": ((Double(freedBytes) / 1_048_576.0) * 100).rounded() / 100
         ]
+    }
+
+    /// 앱 본체(.app) + 사용자/시스템 잔여물을 완전 삭제(휴지통 이동)한다.
+    /// 권한이 필요한 `/Applications` 또는 `/Library` 항목은 macOS 네이티브 관리자 인증으로 launchd 언로드 후 안전하게 휴지통으로 이동한다.
+    public func uninstallAppCompletely(bundleID: String, paths: [String]) -> [String: Any] {
+        guard bundleID.lowercased() != "app.ezbuilder.modiv" else {
+            return ["ok": false, "trashed": [String](), "blocked": paths, "failed": [String](), "freed_bytes": UInt64(0), "freed_mb": 0.0]
+        }
+
+        // 1. 실행 중인 대상 앱 + 백그라운드 헬퍼/에이전트 프로세스 & launchd 잡 완전 종료
+        terminateAppAndHelpers(bundleID: bundleID, targetPaths: paths)
+
+        let fm = FileManager.default
+        let userAllowedRoots = (Self.allowedLibrarySubdirs + ["LaunchAgents"]).map {
+            libraryDir.appendingPathComponent($0).standardizedFileURL.path + "/"
+        }
+        let userHome = fm.homeDirectoryForCurrentUser
+        let appRoots = [
+            "/Applications/",
+            "/Applications/Utilities/",
+            userHome.appendingPathComponent("Applications").standardizedFileURL.path + "/"
+        ]
+        let systemAllowedRoots = [
+            "/Library/LaunchAgents/",
+            "/Library/LaunchDaemons/",
+            "/Library/Application Support/",
+            "/Library/Preferences/"
+        ]
+        let allAllowedRoots = userAllowedRoots + appRoots + systemAllowedRoots
+
+        var trashed: [String] = []
+        var blocked: [String] = []
+        var failed: [String] = []
+        var needsAdmin: [(path: String, size: UInt64)] = []
+        var freedBytes: UInt64 = 0
+        let uid = getuid()
+
+        for rawPath in paths {
+            let url = URL(fileURLWithPath: rawPath).standardizedFileURL
+            let stdPath = url.path
+            if isProtectedPath(stdPath) || !allAllowedRoots.contains(where: { stdPath.hasPrefix($0) }) {
+                blocked.append(stdPath)
+                continue
+            }
+            guard fm.fileExists(atPath: stdPath) else { continue }
+            let size = diskScanner.fastDirectorySize(at: url, maxEntries: 15_000)
+
+            // 사용자 LaunchAgent plist는 삭제 전 반드시 launchctl bootout으로 서비스 해제
+            if stdPath.hasSuffix(".plist") && stdPath.contains("/LaunchAgents/") {
+                runLaunchctl(["bootout", "gui/\(uid)", stdPath])
+                runLaunchctl(["unload", "-w", stdPath])
+            }
+
+            do {
+                try fm.trashItem(at: url, resultingItemURL: nil)
+                trashed.append(stdPath)
+                freedBytes &+= size
+            } catch {
+                needsAdmin.append((stdPath, size))
+            }
+        }
+
+        // 2. root 소유 /Applications 또는 /Library 항목은 관리자 인증 1회로 launchctl bootout + ~/.Trash 이동
+        if !needsAdmin.isEmpty {
+            let trashPath = userHome.appendingPathComponent(".Trash").path
+            var shellParts: [String] = []
+            for item in needsAdmin {
+                let escaped = item.path.replacingOccurrences(of: "'", with: "'\\''")
+                if item.path.hasSuffix(".plist") && (item.path.contains("/LaunchAgents/") || item.path.contains("/LaunchDaemons/")) {
+                    shellParts.append("launchctl bootout gui/\(uid) '\(escaped)' 2>/dev/null || true")
+                    shellParts.append("launchctl bootout system '\(escaped)' 2>/dev/null || true")
+                    shellParts.append("launchctl unload -w '\(escaped)' 2>/dev/null || true")
+                }
+                let baseName = URL(fileURLWithPath: item.path).lastPathComponent
+                let destName = "\(baseName)_\(Int(Date().timeIntervalSince1970))"
+                let destEsc = ((trashPath as NSString).appendingPathComponent(destName)).replacingOccurrences(of: "'", with: "'\\''")
+                shellParts.append("mv -f '\(escaped)' '\(destEsc)'")
+            }
+            let scriptBody = shellParts.joined(separator: " && ")
+            let appleScriptSrc = "do shell script \"\(scriptBody.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\" with administrator privileges"
+            var err: NSDictionary?
+            if let script = NSAppleScript(source: appleScriptSrc) {
+                _ = script.executeAndReturnError(&err)
+            }
+            // 삭제 직후 남아있는 헬퍼 프로세스가 있다면 1회 더 정리
+            terminateAppAndHelpers(bundleID: bundleID, targetPaths: paths)
+            for item in needsAdmin {
+                if !fm.fileExists(atPath: item.path) {
+                    trashed.append(item.path)
+                    freedBytes &+= item.size
+                } else {
+                    failed.append(item.path)
+                }
+            }
+        }
+
+        return [
+            "ok": failed.isEmpty && blocked.isEmpty,
+            "trashed": trashed,
+            "blocked": blocked,
+            "failed": failed,
+            "freed_bytes": freedBytes,
+            "freed_mb": ((Double(freedBytes) / 1_048_576.0) * 100).rounded() / 100
+        ]
+    }
+
+    /// 대상 앱 본체 + 삭제 경로 하위에서 실행 중인 모든 백그라운드 헬퍼/에이전트 프로세스와 launchd 서비스를 안전하게 종료한다.
+    private func terminateAppAndHelpers(bundleID: String, targetPaths: [String]) {
+        let lowerID = bundleID.lowercased()
+        let myPID = getpid()
+        let uid = getuid()
+
+        // 1) NSRunningApplication 정상 종료
+        for running in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
+            running.terminate()
+        }
+
+        // 2) launchctl list에서 해당 번들/벤더 launchd 잡 bootout (재기동 원천 차단)
+        var keywords: [String] = [lowerID]
+        if lowerID.contains("logi.optionsplus") || lowerID.contains("logi.pluginservice") {
+            keywords.append(contentsOf: ["com.logi.cp-dev-mgr", "com.logi.optionsplus", "com.logi.pluginservice", "com.logitech.logirightsight"])
+        }
+        let listPipe = Pipe()
+        let listProc = Process()
+        listProc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        listProc.arguments = ["list"]
+        listProc.standardOutput = listPipe
+        listProc.standardError = FileHandle.nullDevice
+        if (try? listProc.run()) != nil {
+            listProc.waitUntilExit()
+            let out = String(data: listPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            for line in out.split(separator: "\n") {
+                let cols = line.split(whereSeparator: \.isWhitespace)
+                guard let labelSub = cols.last else { continue }
+                let label = String(labelSub)
+                let lowerLabel = label.lowercased()
+                if lowerLabel.contains("modiv") { continue }
+                if keywords.contains(where: { lowerLabel.contains($0) }) {
+                    runLaunchctl(["bootout", "gui/\(uid)/\(label)"])
+                    runLaunchctl(["remove", label])
+                }
+            }
+        }
+
+        // 3) proc_listallpids로 삭제 대상 경로 또는 헬퍼 키워드와 일치하는 백그라운드 PID 직접 종료
+        let stdTargets = targetPaths.map { URL(fileURLWithPath: $0).standardizedFileURL.path.lowercased() }
+        let est = proc_listallpids(nil, 0)
+        guard est > 0 else { return }
+        var pids = [pid_t](repeating: 0, count: Int(est) + 128)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        guard count > 0 else { return }
+        var nameBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        var killedPIDs: [pid_t] = []
+
+        for i in 0..<min(Int(count), pids.count) {
+            let pid = pids[i]
+            guard pid > 0, pid != myPID else { continue }
+            let len = proc_pidpath(pid, &nameBuf, UInt32(nameBuf.count))
+            guard len > 0 else { continue }
+            let pathLower = String(cString: nameBuf).lowercased()
+            if pathLower.contains("modiv") { continue }
+            let underTarget = stdTargets.contains { !$0.isEmpty && pathLower.hasPrefix($0) }
+            let matchLogiHelper = (lowerID.contains("logi.optionsplus") || lowerID.contains("logi.pluginservice"))
+                && (pathLower.contains("logioptions") || pathLower.contains("logipluginservice") || pathLower.contains("logirightsight"))
+            if underTarget || matchLogiHelper {
+                kill(pid, SIGTERM)
+                killedPIDs.append(pid)
+            }
+        }
+
+        if !killedPIDs.isEmpty {
+            usleep(250_000)
+            for pid in killedPIDs where kill(pid, 0) == 0 {
+                kill(pid, SIGKILL)
+            }
+        }
+    }
+
+    private func runLaunchctl(_ args: [String]) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        p.arguments = args
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        p.waitUntilExit()
     }
 
     // MARK: - 3. FSEvents Trash Sentinel
@@ -557,10 +819,24 @@ public final class CleanerAuditBroker: @unchecked Sendable {
 
     // MARK: - 4. Orphaned Leftovers Audit
 
-    /// 현재 미설치된 번들 ID의 잔여 폴더/plist(고아 파일)를 분류한다. Apple·Modiv·보호 경로는 제외한다.
-    public func scanOrphanedLeftovers(limit: Int = 40) -> [OrphanedLeftoverEntry] {
+    /// 현재 미설치된 번들 ID의 잔여 폴더/plist(삭제된 앱 잔여물)를 분류한다.
+    /// Apple·Modiv·개발자 툴체인·설치된 앱과 동일한 2-세그먼트 벤더 접두사(예: com.docker.*, com.openai.*)는 오탐 방지를 위해 자동 제외한다.
+    public func scanOrphanedLeftovers(limit: Int = 120) -> [OrphanedLeftoverEntry] {
         let fm = FileManager.default
         let installedBundleIDs = collectAllInstalledBundleIDs()
+        // 설치된 앱의 2-세그먼트 벤더 접두사(예: com.docker., com.openai.) + 개발자 CLI 툴체인 보호 목록
+        var protectedPrefixes: Set<String> = [
+            "com.apple.", "apple.", "app.ezbuilder.", "modiv.",
+            "org.swift.", "org.llvm.", "org.python.", "org.nodejs.",
+            "io.flutter.", "com.github."
+        ]
+        for bid in installedBundleIDs {
+            let parts = bid.split(separator: ".")
+            if parts.count >= 2 {
+                protectedPrefixes.insert("\(parts[0]).\(parts[1]).")
+            }
+        }
+
         let scanSubdirs = ["Application Support", "Caches", "Preferences", "Containers", "Saved Application State"]
         var orphans: [OrphanedLeftoverEntry] = []
 
@@ -576,14 +852,11 @@ public final class CleanerAuditBroker: @unchecked Sendable {
                     .replacingOccurrences(of: ".savedState", with: "")
                 let lower = cleaned.lowercased()
 
-                // reverse-DNS 패턴(최소 2개 점)만 고아 후보로 분류해 일반 사용자 폴더 오탐 차단
+                // reverse-DNS 패턴(최소 2개 점)만 후보로 분류해 일반 사용자 폴더 오탐 차단
                 let segments = lower.split(separator: ".")
                 guard segments.count >= 3 else { continue }
-                if lower.hasPrefix("com.apple.") || lower.hasPrefix("apple.") || lower.hasPrefix("app.ezbuilder.modiv") || lower.hasPrefix("modiv.") {
-                    continue
-                }
                 if installedBundleIDs.contains(lower) { continue }
-                // 접두사 일치하는 설치 앱이 있으면 보수적으로 제외
+                if protectedPrefixes.contains(where: { lower.hasPrefix($0) }) { continue }
                 if installedBundleIDs.contains(where: { lower.hasPrefix($0 + ".") || $0.hasPrefix(lower + ".") }) {
                     continue
                 }

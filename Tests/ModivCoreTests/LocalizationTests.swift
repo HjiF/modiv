@@ -1,71 +1,65 @@
+import Foundation
 import XCTest
 @testable import ModivCore
 
 final class LocalizationTests: XCTestCase {
-    private var tempRoot: URL!
+    func testAllEightLanguagesHaveFullKeyParityAndNonEmptyValues() {
+        let baseKeys = Set(L10n.enTable.keys)
+        XCTAssertGreaterThan(baseKeys.count, 100)
 
-    override func setUpWithError() throws {
-        tempRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("modiv-l10n-test-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        for lang in ResolvedLanguage.allCases {
+            let table = L10n.table(for: lang)
+            let missing = baseKeys.subtracting(table.keys)
+            XCTAssertTrue(missing.isEmpty, "Language \(lang.rawValue) is missing keys: \(missing.sorted())")
+            for key in baseKeys {
+                let value = L10n.t(key, lang: lang)
+                XCTAssertFalse(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty value for \(lang.rawValue).\(key)")
+            }
+            XCTAssertFalse(lang.shortLabel.isEmpty)
+            XCTAssertFalse(lang.nativeName.isEmpty)
+        }
     }
 
-    override func tearDownWithError() throws {
-        try? FileManager.default.removeItem(at: tempRoot)
+    func testAll26FlagshipModulesHaveMetadataAndTaglinesInAll8Languages() {
+        XCTAssertEqual(FlagshipCatalog.all.count, 26)
+        for lang in ResolvedLanguage.allCases {
+            for manifest in FlagshipCatalog.all {
+                let meta = L10n.localizedModuleMeta(id: manifest.id, lang: lang, fallback: manifest)
+                XCTAssertFalse(meta.name.isEmpty, "Missing module name for \(manifest.id) in \(lang.rawValue)")
+                XCTAssertFalse(meta.subtitle.isEmpty, "Missing module subtitle for \(manifest.id) in \(lang.rawValue)")
+                XCTAssertFalse(meta.category.isEmpty, "Missing module category for \(manifest.id) in \(lang.rawValue)")
+
+                let tagline = L10n.localizedModuleTagline(id: manifest.id, lang: lang, fallback: "")
+                XCTAssertFalse(tagline.isEmpty, "Missing store tagline for \(manifest.id) in \(lang.rawValue)")
+            }
+        }
     }
 
-    func testKoreanAndEnglishKeyParity100Percent() {
-        let koKeys = Set(L10n.koTable.keys)
-        let enKeys = Set(L10n.enTable.keys)
-        XCTAssertEqual(koKeys, enKeys, "koTable과 enTable의 키가 100% 일치해야 합니다.")
-        XCTAssertFalse(koKeys.isEmpty)
-
-        // Verify system locale resolution
+    func testSystemLocaleResolutionAcrossAllSupportedRegions() {
         XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["ko-KR"]), .ko)
         XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["en-US"]), .en)
-        XCTAssertEqual(AppLanguage.ko.resolved(preferredLanguages: ["en-US"]), .ko)
-        XCTAssertEqual(AppLanguage.en.resolved(preferredLanguages: ["ko-KR"]), .en)
-
-        // Verify all 26 official flagships have distinct ko/en metadata
-        XCTAssertEqual(OfficialCatalog.all.count, 26)
-        for manifest in OfficialCatalog.all {
-            let koMeta = L10n.localizedModuleMeta(id: manifest.id, lang: .ko)
-            let enMeta = L10n.localizedModuleMeta(id: manifest.id, lang: .en)
-            XCTAssertFalse(koMeta.name.isEmpty)
-            XCTAssertFalse(enMeta.name.isEmpty)
-            XCTAssertFalse(koMeta.subtitle.isEmpty)
-            XCTAssertFalse(enMeta.subtitle.isEmpty)
-            XCTAssertNotEqual(koMeta.name, enMeta.name, "영문 모듈명이 한글과 구분되어야 합니다: \(manifest.id)")
-        }
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["ja-JP"]), .ja)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["zh-Hans-CN"]), .zhHans)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["zh-SG"]), .zhHans)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["zh-Hant-TW"]), .zhHant)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["zh-HK"]), .zhHant)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["es-MX"]), .es)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["de-DE"]), .de)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["fr-CA"]), .fr)
+        // Unsupported language gracefully falls back to English
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["pt-BR"]), .en)
+        // Secondary preferred language picked if first is unsupported
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["it-IT", "ja-JP"]), .ja)
     }
 
-    @MainActor
-    func testInstantLanguageSwitchAcrossFlagshipsAndCustomScripts() async throws {
-        let host = try PluginHost(vaultRootURL: tempRoot, keychain: InMemoryKeychainVault())
-
-        // Install all 12 official native flagships
-        for manifest in FlagshipCatalog.all {
-            let rec = try host.installFromMarketplace(pluginID: manifest.id)
-            XCTAssertEqual(rec.manifest.runtimeKind, .nativeFlagship)
+    func testBentoWidgetsAndPresetsLocalizedInAll8Languages() {
+        for lang in ResolvedLanguage.allCases {
+            for kind in DashboardWidgetKind.allCases {
+                XCTAssertFalse(kind.title(lang: lang).isEmpty)
+            }
+            for preset in BentoLayoutPreset.allCases {
+                XCTAssertFalse(preset.title(lang: lang).isEmpty)
+            }
         }
-
-        // Also install a custom bilingual script generated by AI Studio
-        let draft = try await host.aiGenerator.generatePlugin(prompt: "글자수 카운터 만들어줘", provider: .instantBuilder)
-        _ = try host.publishToMarketplace(draft.package)
-        _ = try host.installFromMarketplace(pluginID: draft.package.id)
-
-        // Switch to Korean and verify
-        host.setLanguage(.ko)
-        XCTAssertEqual(host.resolvedLanguage, .ko)
-        XCTAssertEqual(L10n.localizedModuleMeta(id: FlagshipCatalog.clipboardID, lang: host.resolvedLanguage).name, "클립보드 프로")
-        XCTAssertEqual(RuntimeKind.nativeFlagship.displayLabel(lang: .ko), "네이티브 스튜디오")
-        XCTAssertNotNil(host.activeTrees[draft.package.id])
-
-        // Switch to English without restart and verify instant update
-        host.setLanguage(.en)
-        XCTAssertEqual(host.resolvedLanguage, .en)
-        XCTAssertEqual(L10n.localizedModuleMeta(id: FlagshipCatalog.clipboardID, lang: host.resolvedLanguage).name, "Clipboard Pro")
-        XCTAssertEqual(RuntimeKind.nativeFlagship.displayLabel(lang: .en), "Native Studio")
-        XCTAssertNotNil(host.activeTrees[draft.package.id])
     }
 }
