@@ -110,29 +110,29 @@ public enum TCCPermissionKind: String, CaseIterable, Sendable, Identifiable {
 
     public var usedByKo: String {
         switch self {
-        case .accessibility: return "윈도우 스냅 · 한영 전환 · 팝업 액션 · 대화상자 점프"
-        case .inputMonitoring: return "MX 마우스 프로 · 텍스트 확장 · 키캐스터 · 타건음"
-        case .screenRecording: return "캡처 · Vision OCR · AltTab 썸네일 · 스포이드"
-        case .audioCapture: return "앱별 오디오 믹서 (ProcessTap) · 10밴드 EQ"
-        case .calendar: return "캘린더 · 미팅 1분 전 알림 · 화상회의 원클릭"
-        case .camera: return "즉석 웹캠 거울 (닫힘 시 0ms 소등)"
+        case .accessibility: return "윈도우 스냅 · 한영 · 팝업 · 대화상자"
+        case .inputMonitoring: return "MX 마우스 · 텍스트 확장 · 키캐스터"
+        case .screenRecording: return "캡처 · OCR · 창 썸네일 · 스포이드"
+        case .audioCapture: return "앱별 오디오 믹서 · 10밴드 EQ"
+        case .calendar: return "회의 1분 전 알림 · 원클릭 참가"
+        case .camera: return "즉석 웹캠 거울 (닫힘 시 즉시 소등)"
         case .microphone: return "온디바이스 실시간 음성 받아쓰기"
-        case .speechRecognition: return "오프라인 음성 전사 · SRT/VTT 자막 생성"
-        case .fullDiskAccess: return "Mac 클리너 · 디스크 맵 · 보안 감사 정밀 스캔"
+        case .speechRecognition: return "오프라인 음성 전사 · SRT/VTT 자막"
+        case .fullDiskAccess: return "Mac 클리너 · 디스크 맵 · 보안 감사"
         }
     }
 
     public var usedByEn: String {
         switch self {
-        case .accessibility: return "Window Snap, Caret IME, Pop Actions & Dialog Jump"
-        case .inputMonitoring: return "MX Mouse Pro, Text Expander, KeyCastr & Key Sounds"
-        case .screenRecording: return "Capture, Vision OCR, Live Switcher & Color Picker"
-        case .audioCapture: return "Per-App Audio Mixer (ProcessTap) & 10-Band EQ"
-        case .calendar: return "Meeting Alerts, Mini Calendar & One-Click Join"
-        case .camera: return "Instant Webcam Mirror (0ms LED off on close)"
+        case .accessibility: return "Window Snap, Caret IME & Pop Actions"
+        case .inputMonitoring: return "MX Mouse, Text Expander & KeyCastr"
+        case .screenRecording: return "Capture, OCR, Switcher & Color Picker"
+        case .audioCapture: return "Per-App Audio Mixer & 10-Band EQ"
+        case .calendar: return "Meeting Alerts & One-Click Join"
+        case .camera: return "Instant Mirror (0ms LED off)"
         case .microphone: return "On-Device Live Voice Dictation"
-        case .speechRecognition: return "Offline Transcription & SRT/VTT Subtitles"
-        case .fullDiskAccess: return "Deep Cleaner, Disk Map & Security Persistence Audit"
+        case .speechRecognition: return "Offline Transcription & SRT/VTT"
+        case .fullDiskAccess: return "Cleaner, Disk Map & Security Audit"
         }
     }
 
@@ -354,9 +354,9 @@ public final class PermissionCenter: @unchecked Sendable {
             let auth = EKEventStore.authorizationStatus(for: .event)
             if #available(macOS 14.0, *) {
                 switch auth {
-                case .fullAccess, .writeOnly: return .granted
+                case .fullAccess: return .granted
                 case .notDetermined: return .notDetermined
-                case .denied, .restricted: return .denied
+                case .writeOnly, .denied, .restricted: return .denied
                 @unknown default: return .denied
                 }
             } else {

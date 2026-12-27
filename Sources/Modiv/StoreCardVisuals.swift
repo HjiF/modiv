@@ -4,68 +4,21 @@ import SwiftUI
 // MARK: - Plain-Language Store Copy (Zero Developer Jargon)
 
 enum StoreCardCopy {
+    static func tagline(for id: String, lang: ResolvedLanguage, fallback: String) -> String {
+        L10n.localizedModuleTagline(id: id, lang: lang, fallback: fallback)
+    }
+
     static func tagline(for id: String, isKo: Bool, fallback: String) -> String {
-        switch id {
-        case FlagshipCatalog.mxMouseID:
-            return isKo ? "Logi Options+ 없이 MX 마우스 완벽 제어" : "Full MX Master hardware control without bloat"
-        case FlagshipCatalog.clipboardID:
-            return isKo ? "복사한 글·이미지·색상 즉시 찾기" : "Search copied text, images & colors instantly"
-        case FlagshipCatalog.statsID:
-            return isKo ? "CPU·메모리·온도·전력을 한눈에" : "CPU, memory, thermals & power at a glance"
-        case FlagshipCatalog.cleanerID:
-            return isKo ? "용량 잡아먹는 폴더 한눈에 비우기" : "Visualize & reclaim wasted disk space fast"
-        case FlagshipCatalog.captureID:
-            return isKo ? "화면 캡처·글자 추출·자동 압축" : "Capture, annotate, OCR & auto-compress"
-        case FlagshipCatalog.shelfID:
-            return isKo ? "노치 미디어 허브 · 드래그 파일 보관" : "Notch media hub & shake-to-stash file shelf"
-        case FlagshipCatalog.displayID:
-            return isKo ? "외장 모니터 밝기·입력 키보드로 제어" : "Control external display brightness & inputs"
-        case FlagshipCatalog.audioID:
-            return isKo ? "앱별 볼륨 조절 · 10밴드 이퀄라이저" : "Per-app volume mixer & 10-band equalizer"
-        case FlagshipCatalog.powerID:
-            return isKo ? "80% 충전 제한 · 화면 꺼짐 방지" : "80% charge limit & smart Keep Awake"
-        case FlagshipCatalog.windowID:
-            return isKo ? "창 반반 정렬 · 실시간 앱 전환" : "Snap windows cleanly & live app switcher"
-        case FlagshipCatalog.meetingID:
-            return isKo ? "화상회의 원클릭 참가 · 집중 타이머" : "One-click meeting join & deep focus timer"
-        case FlagshipCatalog.inputID:
-            return isKo ? "앱별 한영 자동 전환 · 커서 옆 표시" : "Auto-switch input language per app & caret"
-        case FlagshipCatalog.devportsID:
-            return isKo ? "실행 중인 로컬 서버·Docker 즉시 관리" : "Inspect local dev ports & Docker containers"
-        case FlagshipCatalog.autoFolderID:
-            return isKo ? "다운로드 자동 분류 · 정규식 일괄 리네임" : "Auto-organize folders & batch rename files"
-        case FlagshipCatalog.expanderID:
-            return isKo ? "짧은 키워드로 자주 쓰는 문구 즉시 입력" : "Expand short triggers into rich snippets"
-        case FlagshipCatalog.soulverID:
-            return isKo ? "글처럼 쓰는 자연어 계산 · 단위 · 환율 노트" : "Natural-language math, units & FX notepad"
-        case FlagshipCatalog.presenterID:
-            return isKo ? "배경 집중 디밍 · 단축키 HUD · 화면 판서" : "Focus dimming, shortcut HUD & screen draw"
-        case FlagshipCatalog.wellnessID:
-            return isKo ? "즉석 웹캠 거울 · 눈 휴식 · 기계식 타건음" : "Instant mirror, eye breaks & key sounds"
-        case FlagshipCatalog.timeTrackID:
-            return isKo ? "로컬 자동 시간 추적 · 오늘의 집중 점수" : "Private auto time tracker & focus score"
-        case FlagshipCatalog.netGuardID:
-            return isKo ? "외부 연결 감시 · 시작 프로그램 · Wi-Fi 진단" : "Outbound sockets, startup audit & Wi-Fi SNR"
-        case FlagshipCatalog.linkRouterID:
-            return isKo ? "도메인별 브라우저 분기 · 트래커 자동 세탁" : "Route links by domain & strip 30+ trackers"
-        case FlagshipCatalog.pdfStudioID:
-            return isKo ? "PDF 병합·분할·초경량 압축·암호화" : "Merge, split, squeeze & protect PDFs locally"
-        case FlagshipCatalog.mediaConvID:
-            return isKo ? "이미지·MP4 변환 · 클린 ZIP · Mac 고급 트윅" : "Convert media, clean ZIP & Mac tweaks"
-        case FlagshipCatalog.popActionsID:
-            return isKo ? "텍스트 드래그 시 커서 위 즉시 팝업 액션" : "Floating action bar on any text selection"
-        case FlagshipCatalog.voiceNoteID:
-            return isKo ? "온디바이스 음성 받아쓰기 · SRT/VTT 자막" : "On-device dictation & SRT/VTT subtitles"
-        case FlagshipCatalog.dialogJumpID:
-            return isKo ? "열기·저장 대화상자 ⌘1~⌘9 빠른 폴더 점프" : "Quick-jump favorites in Open/Save dialogs"
-        default:
-            return fallback
-        }
+        L10n.localizedModuleTagline(id: id, lang: isKo ? .ko : .en, fallback: fallback)
+    }
+
+    static func replacesShort(for manifest: ModivManifest, lang: ResolvedLanguage) -> String? {
+        guard let first = manifest.replacesApps.first ?? manifest.replacesOSS?.first else { return nil }
+        return L10n.replacesBadge(app: first, lang: lang)
     }
 
     static func replacesShort(for manifest: ModivManifest, isKo: Bool) -> String? {
-        guard let first = manifest.replacesApps.first ?? manifest.replacesOSS?.first else { return nil }
-        return isKo ? "\(first) 대체" : "vs \(first)"
+        replacesShort(for: manifest, lang: isKo ? .ko : .en)
     }
 }
 
@@ -100,6 +53,7 @@ struct StoreCardVisualStage: View {
         .frame(maxWidth: .infinity)
         .frame(height: height)
         .clipped()
+        .drawingGroup(opaque: false)
     }
 
     @ViewBuilder
@@ -142,19 +96,19 @@ struct StoreCardVisualStage: View {
         }
     }
 
-    // 1. MX Master 3 Photorealistic 3D Render + DPI & MagSpeed Badges
+    // 1. MX Master 3S 1536px Anti-Aliased Photorealistic Render + DPI & MagSpeed Badges
     private var mxMouseStage: some View {
         HStack(spacing: 14) {
             if let nsImg = MXProductArtwork.mxMaster3Image() {
                 Image(nsImage: nsImg)
                     .resizable()
+                    .antialiased(true)
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 78, height: 84)
-                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.50 : 0.20), radius: 8, y: 4)
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.48 : 0.18), radius: 8, y: 4)
             } else {
-                Glyph("computermouse.fill", 34)
-                    .foregroundStyle(M.accent)
+                MXVectorSilhouetteGlyph()
                     .frame(width: 72, height: 84)
             }
 

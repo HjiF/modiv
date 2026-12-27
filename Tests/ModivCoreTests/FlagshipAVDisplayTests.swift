@@ -247,6 +247,90 @@ final class FlagshipAVDisplayTests: XCTestCase {
         // Corrupted checksum must be rejected
         replyBytes[10] ^= 0xFF
         XCTAssertNil(DisplayDDCAdapter.parseReadReply(Data(replyBytes), expectedVCP: .brightness))
+
+        // Unsupported VCP reply (result byte == 0x01) must be rejected cleanly
+        var unsupportedReply: [UInt8] = [0x6E, 0x88, 0x02, 0x01, 0x8D, 0x00, 0x00, 0x64, 0x00, 0x32]
+        unsupportedReply.append(DisplayDDCAdapter.computeChecksum(seed: 0x50, bytes: unsupportedReply))
+        XCTAssertNil(DisplayDDCAdapter.parseRawReadReply(Data(unsupportedReply), expectedCode: 0x8D))
+
+        // Dell 0x1919 VCP 0x60 input source normalization to low byte 0x19 (.usbCAlt)
+        XCTAssertEqual(DisplayInputSource.fromVCPValue(0x1919), .usbCAlt)
+        XCTAssertEqual(DisplayInputSource.fromVCPValue(0x001B), .usbC)
+
+        // Pro VCP packet encoding (Factory Reset 0x04, RGB 0x16/0x18/0x1A, Sharpness 0x87, Mute 0x8D, Standby 0xD6)
+        let factoryPkt = DisplayDDCAdapter.buildWritePacket(vcp: .factoryReset, value: 1)
+        XCTAssertEqual(factoryPkt[2], 0x04)
+        XCTAssertEqual(factoryPkt[4], 0x01)
+        let mutePkt = DisplayDDCAdapter.buildWritePacket(vcp: .audioMute, value: 0x01)
+        XCTAssertEqual(mutePkt[2], 0x8D)
+        let standbyPkt = DisplayDDCAdapter.buildWritePacket(vcp: .powerMode, value: 0x04)
+        XCTAssertEqual(standbyPkt[2], 0xD6)
+        XCTAssertEqual(standbyPkt[4], 0x04)
+
+        // Apple Silicon IORegistry bus key matching between IOMobileFramebufferShim and DCPAVServiceProxy
+        XCTAssertEqual(
+            DisplayDDCAdapter.extractDisplayBusKey(
+                fromRegistryPath: "IOService:/AppleARMPE/arm-io@10F00000/AppleH16GFamilyIO/dispext2@4000000/IOMobileFramebufferShim"
+            ),
+            "ext2"
+        )
+        XCTAssertEqual(
+            DisplayDDCAdapter.extractDisplayBusKey(
+                fromRegistryPath: "IOService:/AppleARMPE/arm-io@10F00000/AppleH16GFamilyIO/dcpext2@6E00000/AppleASCWrapV6/dispext2:dcpav-service-epic:0/DCPAVServiceProxy"
+            ),
+            "ext2"
+        )
+        XCTAssertEqual(
+            DisplayDDCAdapter.extractDisplayBusKey(
+                fromRegistryPath: "IOService:/AppleARMPE/arm-io@10F00000/AppleH16GFamilyIO/dcpext0@A2E00000/dispext0:dcpav-service-epic:0/DCPAVServiceProxy"
+            ),
+            "ext0"
+        )
+    }
+
+    func testDisplayMainOriginMathColorSyncAndLiveHardwareProbe() {
+        let top = DisplayTopologyNode(
+            id: 3, name: "DELL U4025QW", originX: 0, originY: 0, width: 3840, height: 1620,
+            pixelWidth: 7680, pixelHeight: 3240, isHiDPI: true, isBuiltIn: false, isMain: true,
+            refreshRate: 120, brightness: 0.9, contrast: 75, speakerVolume: 0,
+            supportsDDC: true, controlMethod: .ddcHardware, activeInput: .usbCAlt
+        )
+        let bottom = DisplayTopologyNode(
+            id: 4, name: "ASM-156UCT", originX: 960, originY: 1620, width: 1920, height: 1080,
+            pixelWidth: 3840, pixelHeight: 2160, isHiDPI: true, isBuiltIn: false, isMain: false,
+            refreshRate: 60, brightness: 0.9, contrast: 50, speakerVolume: 50,
+            supportsDDC: true, controlMethod: .ddcHardware, activeInput: nil
+        )
+        let shifted = DisplayBroker.computeMainDisplayOrigins(for: [top, bottom], newMainID: 4)
+        XCTAssertEqual(shifted[4], CGPoint(x: 0, y: 0))
+        XCTAssertEqual(shifted[3], CGPoint(x: -960, y: -1620))
+
+        let ddc = DisplayDDCAdapter()
+        let broker = DisplayBroker(ddc: ddc)
+        let iccProfiles = broker.listColorProfiles()
+        XCTAssertFalse(iccProfiles.isEmpty)
+        XCTAssertTrue(iccProfiles.contains { $0.name.contains("Display P3") || $0.name.contains("sRGB") })
+
+        // Protection lock toggle
+        let mainID = CGMainDisplayID()
+        broker.setProtectionLock(true, for: mainID)
+        XCTAssertTrue(broker.isProtectionLocked(for: mainID))
+        broker.setProtectionLock(false, for: mainID)
+        XCTAssertFalse(broker.isProtectionLocked(for: mainID))
+
+        // Live hardware bus match & VCP probe verification on connected external monitors (non-mutating read-only)
+        ddc.refreshAVServices()
+        let activeNodes = broker.topologySnapshot().filter { !$0.isBuiltIn && $0.supportsDDC }
+        for node in activeNodes {
+            let snap = ddc.probeHardwareState(for: node.id, includeFineTuning: true)
+            XCTAssertNotNil(snap, "Expected hardware DDC snapshot for \(node.name)")
+            if let snap {
+                XCTAssertNotNil(snap.brightnessPercent, "Expected hardware brightness read for \(node.name)")
+                if let briPct = snap.brightnessPercent {
+                    XCTAssertEqual(Int((ddc.brightness(for: node.id) * 100.0).rounded()), briPct)
+                }
+            }
+        }
     }
 
     func testDisplayBrokerTopologyProfilesMediaKeysAndSafeVirtualFallback() throws {

@@ -355,7 +355,24 @@ import SwiftUI
         store.resetDefault()
 
         let winSize = CGSize(width: 1120, height: 960)
-        let view = HomeView(host: host, appState: state, availableWidth: winSize.width, initialStore: store)
+        var seededLive = HomeLiveSnapshot()
+        seededLive.diskFreeGB = 145
+        seededLive.diskTotalGB = 926
+        seededLive.openWindowCount = 6
+        seededLive.audioOutputName = "GainMesh"
+        seededLive.audioVolume = 0.01
+        seededLive.totalPortCount = 31
+        seededLive.topPorts = [
+            ListeningPortEntry(port: 3283, pid: 1001, processName: "ARDAgent", address: "127.0.0.1", gitRoot: "", ownedByCurrentUser: true),
+            ListeningPortEntry(port: 4870, pid: 1002, processName: "node", address: "127.0.0.1", gitRoot: "", ownedByCurrentUser: true),
+            ListeningPortEntry(port: 8080, pid: 1003, processName: "swift", address: "127.0.0.1", gitRoot: "", ownedByCurrentUser: true)
+        ]
+        seededLive.recentClips = [
+            ClipboardEntry(id: "clip-1", kind: .image, text: "544 x 1584 px", previewTitle: "544 x 1584 px", sourceAppName: "Modiv", contentHash: "h1", byteSize: 128),
+            ClipboardEntry(id: "clip-2", kind: .image, text: "1976 x 1444 px", previewTitle: "1976 x 1444 px", sourceAppName: "Modiv", contentHash: "h2", byteSize: 256),
+            ClipboardEntry(id: "clip-3", kind: .link, text: "https://example.com", previewTitle: "https://example.com", sourceAppName: "Safari", contentHash: "h3", byteSize: 64)
+        ]
+        let view = HomeView(host: host, appState: state, availableWidth: winSize.width, initialStore: store, initialLive: seededLive)
             .frame(width: winSize.width, height: winSize.height)
             .environment(\.colorScheme, .dark)
         let hosting = NSHostingView(rootView: view)
@@ -570,6 +587,51 @@ import SwiftUI
         guard !store.isEditing else {
             throw Failure.smokeFailed("Bento E2E: 상단 고정 툴바 '편집 완료' 실클릭 후에도 편집 모드가 종료되지 않음")
         }
+
+        // 8) 1px 오차 허용 0 검증: 클립보드(2x1)·로컬 포트(2x1) / 저장공간(1x1)·스냅(1x1)·오디오(2x1) 행 높이·여백 실측
+        store.items = [
+            DashboardWidgetItem(kind: .clipboardPeek, size: .wide),
+            DashboardWidgetItem(kind: .livePorts, size: .wide),
+            DashboardWidgetItem(kind: .storageDonut, size: .compact),
+            DashboardWidgetItem(kind: .windowSnap, size: .compact),
+            DashboardWidgetItem(kind: .audioMini, size: .wide),
+            DashboardWidgetItem(kind: .studioDock, size: .strip)
+        ]
+        store.tileFramesInWindowTopLeft.removeAll()
+        pump(0.95)
+
+        let expectedRowH = BentoGridLayout.defaultRowUnitHeight
+        let expectedGap = BentoGridLayout.defaultSpacing
+        let row1IDs = [DashboardWidgetKind.clipboardPeek.rawValue, DashboardWidgetKind.livePorts.rawValue]
+        let row2IDs = [DashboardWidgetKind.storageDonut.rawValue, DashboardWidgetKind.windowSnap.rawValue, DashboardWidgetKind.audioMini.rawValue]
+        for id in row1IDs + row2IDs {
+            guard let rect = store.tileFramesInWindowTopLeft[id] else {
+                throw Failure.smokeFailed("Bento 1px E2E: 카드 프레임 미수집 (\(id))")
+            }
+            guard abs(rect.height - expectedRowH) <= 0.5 else {
+                throw Failure.smokeFailed("Bento 1px E2E: \(id) 높이 불일치 (기대: \(expectedRowH), 실제: \(rect.height))")
+            }
+        }
+        if let clipR = store.tileFramesInWindowTopLeft[DashboardWidgetKind.clipboardPeek.rawValue],
+           let portR = store.tileFramesInWindowTopLeft[DashboardWidgetKind.livePorts.rawValue],
+           let storR = store.tileFramesInWindowTopLeft[DashboardWidgetKind.storageDonut.rawValue],
+           let snapR = store.tileFramesInWindowTopLeft[DashboardWidgetKind.windowSnap.rawValue],
+           let audR = store.tileFramesInWindowTopLeft[DashboardWidgetKind.audioMini.rawValue] {
+            guard abs(clipR.maxY - portR.maxY) <= 0.5 else {
+                throw Failure.smokeFailed("Bento 1px E2E: 클립보드(\(clipR.maxY))와 로컬 포트(\(portR.maxY)) 하단 정렬 어긋남")
+            }
+            guard abs(storR.maxY - snapR.maxY) <= 0.5 && abs(snapR.maxY - audR.maxY) <= 0.5 else {
+                throw Failure.smokeFailed("Bento 1px E2E: 2행 하단 정렬 어긋남 (storage=\(storR.maxY), snap=\(snapR.maxY), audio=\(audR.maxY))")
+            }
+            let gapLeft = storR.minY - clipR.maxY
+            let gapRight = audR.minY - portR.maxY
+            guard abs(gapLeft - expectedGap) <= 0.5 && abs(gapRight - expectedGap) <= 0.5 else {
+                throw Failure.smokeFailed("Bento 1px E2E: 행간 여백 불일치 (좌=\(gapLeft), 우=\(gapRight), 기대=\(expectedGap))")
+            }
+            guard abs(clipR.maxX - snapR.maxX) <= 0.5 else {
+                throw Failure.smokeFailed("Bento 1px E2E: 2열 우측 경계 어긋남 (클립보드=\(clipR.maxX), 스냅=\(snapR.maxX))")
+            }
+        }
     }
 
     private static func runRAMCheck() throws {
@@ -673,11 +735,10 @@ import SwiftUI
             light: true
         )
 
-        let aiDraft = generateSampleAIDraft(host: host)
-        lightState.selectedTab = .aiStudio
+        lightState.selectedTab = .settings
         try capture(
-            HubView(host: host, appState: lightState, initialAIDraft: aiDraft).frame(width: 1280, height: 800),
-            path: outDir.appendingPathComponent("ai-studio-light.png").path,
+            HubView(host: host, appState: lightState).frame(width: 1280, height: 800),
+            path: outDir.appendingPathComponent("settings-light.png").path,
             size: CGSize(width: 1280, height: 800),
             light: true
         )
@@ -874,11 +935,11 @@ import SwiftUI
         )
         lightState.setLanguage(.ko, host: host)
 
-        // 3. AI 스튜디오
-        lightState.selectedTab = .aiStudio
+        // 3. 설정 & 커뮤니티 센터
+        lightState.selectedTab = .settings
         try captureLiveWindow(
-            HubView(host: host, appState: lightState, initialAIDraft: aiDraft, embedTopBar: false).frame(maxWidth: .infinity, maxHeight: .infinity),
-            name: "live-ai-studio-light.png",
+            HubView(host: host, appState: lightState, embedTopBar: false).frame(maxWidth: .infinity, maxHeight: .infinity),
+            name: "live-settings-light.png",
             size: CGSize(width: 1280, height: 800),
             light: true,
             toolbarState: lightState

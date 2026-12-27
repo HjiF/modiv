@@ -74,10 +74,33 @@ public struct WindowFlagshipModule: FlagshipStudioModule {
                 WindowOverlayController.shared.commitLoopPreset(preset)
             }
         }
+        WindowSwitcherEngine.shared.onDragSnapPreviewChanged = { displayIndex, preset in
+            Task { @MainActor in
+                WindowOverlayController.shared.updateDragSnapPreview(
+                    displayIndex: displayIndex,
+                    preset: preset,
+                    lang: host.language.resolved()
+                )
+            }
+        }
+        WindowSwitcherEngine.shared.onDragSnapCommitted = { pid, preset, displayIndex in
+            Task { @MainActor in
+                WindowOverlayController.shared.commitDragSnap(pid: pid, preset: preset, displayIndex: displayIndex)
+            }
+        }
+        WindowSwitcherEngine.shared.onGlobalShortcutExecuted = { preset in
+            Task { @MainActor in
+                WindowOverlayController.shared.showSnapGhostPreview(
+                    preset: preset,
+                    lang: host.language.resolved(),
+                    duration: 0.38
+                )
+            }
+        }
 
         WindowBroker.shared.startAppRuleObserver()
         let sw = WindowSwitcherEngine.shared.currentSettings()
-        if sw.altTabEnabled || sw.loopRadialEnabled {
+        if sw.needsAnyEventTap {
             WindowSwitcherEngine.shared.startEventTap()
         }
     }
@@ -223,8 +246,8 @@ struct WindowStudioView: View {
                 tint: FlagshipPalette.indigo,
                 title: isKo ? "저장 워크스페이스 · 규칙" : "Workspaces · Rules",
                 value: "\(workspaces.count) · \(appRules.count)",
-                subtitle: switcherSettings.altTabEnabled
-                    ? (isKo ? "AltTab(⌥Tab) · Loop 활성" : "AltTab(⌥Tab) · Loop Active")
+                subtitle: switcherSettings.dragToEdgeEnabled
+                    ? (isKo ? "가장자리 드래그 · ⌃⌥ 단축키 활성" : "Drag-to-Edge · ⌃⌥ Shortcuts Active")
                     : (isKo ? "수동 스냅 모드" : "Manual Snap Mode")
             )
         }
@@ -237,6 +260,55 @@ struct WindowStudioView: View {
         let gridCols = [GridItem(.adaptive(minimum: isCompact ? 120 : 138), spacing: 10)]
 
         return VStack(alignment: .leading, spacing: 14) {
+            // 앱에 안 들어가도 백그라운드에서 바로 동작하는 Rectangle급 자동 스냅 제어 바
+            FlagshipSectionCard(
+                title: isKo ? "자동 창 스냅 · 백그라운드 즉시 구동 (앱 밖에서도 항상 동작)" : "Auto Window Snapping (Always Active Outside Modiv)",
+                icon: "rectangle.split.2x2.fill",
+                tint: FlagshipPalette.primary
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    FlagshipToggleRow(
+                        icon: "hand.draw.fill",
+                        tint: FlagshipPalette.cyan,
+                        title: isKo ? "화면 가장자리 드래그 스냅" : "Drag to Screen Edge",
+                        subtitle: isKo ? "좌·우·상단·4코너로 끌면 자동 배치" : "Drag to edges or corners to snap",
+                        isOn: Binding(
+                            get: { switcherSettings.dragToEdgeEnabled },
+                            set: { v in
+                                WindowSwitcherEngine.shared.updateSettings { $0.dragToEdgeEnabled = v }
+                                switcherSettings = WindowSwitcherEngine.shared.currentSettings()
+                            }
+                        )
+                    )
+                    FlagshipToggleRow(
+                        icon: "keyboard.fill",
+                        tint: FlagshipPalette.indigo,
+                        title: isKo ? "전역 스냅 단축키 (⌃⌥)" : "Global Snap Shortcuts (⌃⌥)",
+                        subtitle: isKo ? "←/→/↑/↓ 반분할 · ↩ 최대 · ⌫ 복원 · U/I/J/K 4분할" : "Arrows, Return, Delete, U/I/J/K, D/F/G",
+                        isOn: Binding(
+                            get: { switcherSettings.globalShortcutsEnabled },
+                            set: { v in
+                                WindowSwitcherEngine.shared.updateSettings { $0.globalShortcutsEnabled = v }
+                                switcherSettings = WindowSwitcherEngine.shared.currentSettings()
+                            }
+                        )
+                    )
+                    FlagshipToggleRow(
+                        icon: "arrow.uturn.backward.circle.fill",
+                        tint: M.accent,
+                        title: isKo ? "드래그 시 원래 크기 복원" : "Restore Size on Drag",
+                        subtitle: isKo ? "스냅된 창을 다시 끌면 원래 크기로 복원" : "Unsnap automatically when dragged",
+                        isOn: Binding(
+                            get: { switcherSettings.unsnapOnDrag },
+                            set: { v in
+                                WindowSwitcherEngine.shared.updateSettings { $0.unsnapOnDrag = v }
+                                switcherSettings = WindowSwitcherEngine.shared.currentSettings()
+                            }
+                        )
+                    )
+                }
+            }
+
             // Target window + Monitor Move + Edge Stash strip
             FlagshipSectionCard(
                 title: isKo ? "대상 창 제어 · 모니터 이동 · 가장자리 스태시" : "Target Control · Display Move · Edge Stash",

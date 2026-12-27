@@ -2,7 +2,7 @@
 
 - **작성일**: 2026-12-26
 - **작성자**: Modiv 상용급 플래그십 아키텍트 (`@architect`)
-- **근거 문서**: [docs/GLOBAL-MAC-APPS-RESEARCH.md](GLOBAL-MAC-APPS-RESEARCH.md), [docs/PRD.md](PRD.md), [docs/DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), `~/workspace/vera-studio/src/core/hub/DESIGN-STANDARD.md`, `~/workspace/DEV-STANDARD.md`
+- **근거 문서**: [docs/GLOBAL-MAC-APPS-RESEARCH.md](GLOBAL-MAC-APPS-RESEARCH.md), [docs/PRD.md](PRD.md), [docs/DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 - **설계 목표**: 기존 60종 얇은 JS UITree 토이 카탈로그를 전면 철거(48종 삭제)하고, 글로벌 상용 앱과 GitHub 오픈소스(500,000+ stars 합산) 킬러 기능을 압도하는 **공식 네이티브 플래그십 스튜디오 12종**으로 전면 재설계한다. 동시에 Zero-Residue 단일 불투명 볼트, 6단계 0-Byte 삭제, SemVer 자동 업데이트, 메뉴바 뱃지, Liquid Glass 보더리스 DS, 그리고 AI 스튜디오/WASI/스크립트 커스텀 플러그인 생태계를 100% 보존한다.
 - **표기 구분**: `[근거]` 코드베이스 실측 및 공식 API 사실, `[추론]` 아키텍처 설계 결정, `[주의/미확인]` 비공개 API 폴백 및 TCC·macOS 버전별 제약.
 
@@ -10,7 +10,7 @@
 
 ## 1. 코드베이스 감사 결과: 재사용 자산 vs 전면 철거 대상 `[근거]`
 
-2026-12-26 기준 `/Users/ezbuilder/workspace/vera-tools` 전체 Swift 소스 50개 파일(총 20,469줄)과 Rust 런타임(`rust/modiv-runtime`), 테스트 9개 파일(1,075줄)을 전수 감사한 결과는 아래와 같다.
+2026-12-26 기준 Modiv 저장소 전체 Swift 소스 50개 파일(총 20,469줄)과 Rust 런타임(`rust/modiv-runtime`), 테스트 9개 파일(1,075줄)을 전수 감사한 결과는 아래와 같다.
 
 ### 1.1 100% 보존 · 계승할 핵심 자산
 

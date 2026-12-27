@@ -270,17 +270,20 @@ struct ClipboardHubStudioView: View {
     }
 
     private var topToolbar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Field(
-                hint: isKo ? "FTS5 즉시 검색 (텍스트 · 코드 · 색상 · OCR · 앱)" : "FTS5 instant search (text, code, color, OCR, app)",
+                hint: isKo ? "즉시 검색 (텍스트 · 코드 · 색상 · OCR · 앱)" : "Instant search (text, code, color, OCR, app)",
                 value: $store.query
             )
+            .frame(minWidth: 150, maxWidth: .infinity)
 
-            StatusPill(
-                label: String(format: "%.1f ms", store.lastSearchMs),
-                icon: "bolt.fill",
-                tone: .ok
-            )
+            if availableWidth >= 780 {
+                StatusPill(
+                    label: String(format: "%.1f ms", store.lastSearchMs),
+                    icon: "bolt.fill",
+                    tone: .ok
+                )
+            }
 
             Button {
                 store.toggleStripUTM()
@@ -298,11 +301,15 @@ struct ClipboardHubStudioView: View {
             }
             .buttonStyle(.plain)
 
-            StatusPill(
-                label: isKo ? "비밀번호 앱 11종 차단" : "11 Vaults Blocked",
-                icon: "lock.shield.fill",
-                tone: .neutral
-            )
+            if availableWidth >= 860 {
+                StatusPill(
+                    label: availableWidth >= 1040
+                        ? (isKo ? "비밀번호 앱 11종 차단" : "11 Vaults Blocked")
+                        : (isKo ? "보안 차단" : "Vault Safe"),
+                    icon: "lock.shield.fill",
+                    tone: .neutral
+                )
+            }
 
             Tool(
                 store.isGridMode ? "list.bullet" : "square.grid.2x2",

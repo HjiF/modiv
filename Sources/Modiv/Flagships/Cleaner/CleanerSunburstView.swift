@@ -278,14 +278,14 @@ struct CleanerSunburstView: View {
                             }
                             .frame(width: 72, alignment: .trailing)
 
-                            Tool("folder", isKo ? "Finder에서 보기" : "Reveal in Finder", side: 24) {
+                            Tool("folder", isKo ? "Finder에서 열기 (삭제 안 함)" : "Reveal in Finder", side: 24) {
                                 onRevealInFinder(child.path)
                             }
 
                             if !isProtected {
                                 Tool(
                                     isCollected ? "minus.circle.fill" : "plus.circle",
-                                    isCollected ? (isKo ? "수집함에서 빼기" : "Remove from Collector") : (isKo ? "수집함에 담기" : "Add to Collector"),
+                                    isCollected ? (isKo ? "정리 바구니에서 빼기" : "Remove from Basket") : (isKo ? "정리 바구니에 담기 (즉시 삭제 안 함)" : "Add to Clean Basket (Not Deleted Yet)"),
                                     selected: isCollected,
                                     side: 24
                                 ) {
@@ -294,7 +294,7 @@ struct CleanerSunburstView: View {
                             }
 
                             if child.isDirectory && !child.children.isEmpty {
-                                Tool("chevron.right", isKo ? "안으로 이동" : "Drill Down", side: 24) {
+                                Tool("chevron.right", isKo ? "하위 폴더 안으로 보기" : "Inspect Subfolder", side: 24) {
                                     onDrillDown(child)
                                 }
                             }

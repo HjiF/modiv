@@ -117,7 +117,8 @@ struct FlagshipSectionCard<HeaderTrailing: View, Content: View>: View {
                     Text(title)
                         .font(M.Fonts.title)
                         .foregroundStyle(M.ink)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     headerTrailing()
                 }
@@ -125,7 +126,7 @@ struct FlagshipSectionCard<HeaderTrailing: View, Content: View>: View {
             content()
         }
         .padding(padding)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .elevatedCard(radius)
     }
 }
@@ -279,7 +280,9 @@ struct FlagshipMetricRow: View {
             Text(label)
                 .font(M.Fonts.label)
                 .foregroundStyle(M.sub)
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
             Spacer(minLength: 6)
             Text(value)
                 .font(monospaced ? M.Fonts.metric : M.Fonts.label)
@@ -320,12 +323,16 @@ struct FlagshipToggleRow: View {
                         .font(M.Fonts.body)
                         .fontWeight(.medium)
                         .foregroundStyle(M.ink)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
                     if !subtitle.isEmpty {
                         Text(subtitle)
                             .font(M.Fonts.caption)
                             .foregroundStyle(M.sub)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 Spacer(minLength: 8)
@@ -336,6 +343,7 @@ struct FlagshipToggleRow: View {
             .background(M.over, in: M.shape(12))
         }
         .buttonStyle(.plain)
+        .help(subtitle.isEmpty ? title : "\(title) · \(subtitle)")
     }
 }
 
@@ -358,7 +366,8 @@ struct FlagshipSliderRow: View {
                     .font(M.Fonts.label)
                     .fontWeight(.medium)
                     .foregroundStyle(M.ink)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Text(valueLabel)
                     .font(M.Fonts.metric)

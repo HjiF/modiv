@@ -206,12 +206,9 @@ struct PopActionsStudioView: View {
                             HStack {
                                 Text(bid).font(M.Fonts.mono(11)).foregroundStyle(M.ink)
                                 Spacer()
-                                Button {
+                                Tool("trash", isKo ? "제외 목록에서 삭제" : "Remove Excluded App", side: 24) {
                                     update { $0.excludedBundleIDs.removeAll { $0 == bid } }
-                                } label: {
-                                    Glyph("trash", 11).foregroundStyle(M.sub)
                                 }
-                                .buttonStyle(.plain)
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)

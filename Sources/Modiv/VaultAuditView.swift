@@ -22,12 +22,12 @@ struct VaultAuditView: View {
                         Text(appState.t("monitor.title"))
                             .font(.system(size: 20, weight: .bold))
                             .tracking(-0.3)
-                        Text(isKo ? "설치된 도구별 메모리와 저장소 청정 상태를 실시간으로 확인합니다" : "Real-time per-tool memory and zero-residue storage audit")
+                        Text(appState.t("monitor.subtitle"))
                             .font(M.Fonts.label)
                             .foregroundStyle(M.sub)
                     }
                     Spacer()
-                    Action("bolt.fill", isKo ? "메모리 즉시 최적화" : "Optimize RAM", kind: .soft) {
+                    Action("bolt.fill", appState.t("monitor.optimize_ram"), kind: .soft) {
                         let beforeMB = host.telemetrySummary.hostFootprintMB
                         AppArtwork.shared.purge()
                         Wallpaper.discard()
@@ -55,7 +55,7 @@ struct VaultAuditView: View {
                         tint: M.accent,
                         title: appState.t("monitor.host_memory"),
                         value: String(format: "%.1f MB", summary.hostFootprintMB),
-                        subtitle: isKo ? "호스트 실측 메모리" : "Live host footprint"
+                        subtitle: appState.t("monitor.host_memory_sub")
                     )
                     statCard(
                         icon: "internaldrive",
@@ -71,7 +71,7 @@ struct VaultAuditView: View {
                         value: host.vaultAudit.userPreferencesPluginPlistCount == 0
                             ? appState.t("monitor.plist_zero")
                             : "\(host.vaultAudit.userPreferencesPluginPlistCount)",
-                        subtitle: isKo ? "~/Library/Preferences 오염 없음" : "Zero ~/Library/Preferences clutter"
+                        subtitle: appState.t("monitor.plist_clean_sub")
                     )
                 }
 
@@ -114,7 +114,7 @@ struct VaultAuditView: View {
             if summary.modules.isEmpty {
                 VStack(spacing: 8) {
                     Glyph("shippingbox", 24).foregroundStyle(M.quiet)
-                    Text(isKo ? "설치된 도구 없음 (0 B)" : "No installed tools (0 B)")
+                    Text(appState.t("monitor.no_installed"))
                         .font(M.Fonts.label)
                         .foregroundStyle(M.sub)
                 }
@@ -140,7 +140,7 @@ struct VaultAuditView: View {
                 if let report = host.vaultAudit.lastPurgeReport {
                     StatusPill(
                         label: report.isZeroResidueVerified
-                            ? (isKo ? "0 Bytes 검증" : "0 Bytes Verified")
+                            ? appState.t("monitor.verified_zero")
                             : (isKo ? "잔여 감지" : "Residue Found"),
                         icon: report.isZeroResidueVerified ? "checkmark.shield.fill" : "exclamationmark.triangle",
                         tone: report.isZeroResidueVerified ? .ok : .danger

@@ -1,7 +1,6 @@
 import AppKit
 import ModivCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct MarketplaceView: View {
     @ObservedObject var host: PluginHost
@@ -10,14 +9,13 @@ struct MarketplaceView: View {
 
     enum StoreTab: CaseIterable, Hashable {
         case flagships
+        case packs
         case installed
-        case custom
     }
 
     @State private var searchQuery = ""
     @State private var selectedCategory = "__ALL__"
     @State private var activeTab: StoreTab = .flagships
-    @State private var isDropTargeted = false
     @State private var detailEntry: MarketplaceEntry?
 
     private var isKo: Bool { appState.lang == .ko }
@@ -27,18 +25,12 @@ struct MarketplaceView: View {
         host.marketplaceEntries.filter { $0.isOfficial && $0.manifest.runtimeKind == .nativeFlagship }
     }
 
-    private var customEntries: [MarketplaceEntry] {
-        host.marketplaceEntries.filter { !$0.isOfficial || $0.manifest.runtimeKind != .nativeFlagship }
-    }
-
     private var tabBaseEntries: [MarketplaceEntry] {
         switch activeTab {
-        case .flagships:
+        case .flagships, .packs:
             return flagshipEntries
         case .installed:
-            return host.marketplaceEntries.filter { host.installedPlugins[$0.id] != nil }
-        case .custom:
-            return customEntries
+            return flagshipEntries.filter { host.installedPlugins[$0.id] != nil }
         }
     }
 
@@ -58,7 +50,7 @@ struct MarketplaceView: View {
             let catOK = selectedCategory == "__ALL__" || meta.category == selectedCategory
             guard catOK else { return false }
             guard !q.isEmpty else { return true }
-            let tagline = StoreCardCopy.tagline(for: entry.id, isKo: isKo, fallback: meta.subtitle).lowercased()
+            let tagline = StoreCardCopy.tagline(for: entry.id, lang: appState.lang, fallback: meta.subtitle).lowercased()
             return meta.name.lowercased().contains(q)
                 || meta.subtitle.lowercased().contains(q)
                 || tagline.contains(q)
@@ -113,9 +105,9 @@ struct MarketplaceView: View {
 
                 Tool("arrow.triangle.2.circlepath",
                      host.availableUpdates.isEmpty
-                         ? (isKo ? "업데이트 확인" : "Check Updates")
-                         : (isKo ? "업데이트 (\(host.availableUpdates.count))" : "Update (\(host.availableUpdates.count))"),
-                     selected: !host.availableUpdates.isEmpty,
+                         ? appState.t("store.check_updates")
+                         : "\(appState.t("community.update_check")) (\(host.availableUpdates.count))",
+                     selected: !host.availableUpdates.isEmpty || appState.hasAvailableAppUpdate,
                      side: 30) {
                     if host.availableUpdates.isEmpty {
                         runUpdateCheck()
@@ -125,67 +117,97 @@ struct MarketplaceView: View {
                     }
                 }
 
-                Tool("square.and.arrow.up", appState.t("marketplace.upload_pkg"), side: 30) {
-                    importPackageFromPanel()
-                }
-
-                Action("sparkles", isKo ? "AI 만들기" : "Create", kind: .primary) {
-                    appState.selectedTab = .aiStudio
+                Action("plus.app.fill", appState.t("store.request_module"), kind: .primary) {
+                    appState.openFeedback(kind: .newModuleRequest)
                 }
             }
 
-            if compactHeader {
+            PinnedAnnouncementBanner(appState: appState)
+
+            if compactHeader && activeTab != .packs {
                 inlineSearchField
             }
 
-            if currentCategories.count > 2 {
+            if activeTab != .packs && currentCategories.count > 2 {
                 categoryStrip(items: currentCategories)
             }
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let hero {
-                        let heroMeta = L10n.localizedModuleMeta(id: hero.id, lang: appState.lang, fallback: hero.manifest)
-                        StoreSpotlightHero(
-                            entry: hero,
-                            meta: heroMeta,
-                            installed: host.installedPlugins[hero.id] != nil,
-                            isKo: isKo,
-                            onOpen: {
-                                appState.activePluginID = hero.id
-                                appState.selectedTab = .modules
-                            },
-                            onInstall: { installEntry(hero, name: heroMeta.name) },
-                            onInspect: { detailEntry = hero }
-                        )
+                    if activeTab == .packs {
+                        StoreRecommendedPacksView(host: host, appState: appState, isCompact: innerWidth < 740)
+                    } else {
+                        if let hero {
+                            let heroMeta = L10n.localizedModuleMeta(id: hero.id, lang: appState.lang, fallback: hero.manifest)
+                            StoreSpotlightHero(
+                                entry: hero,
+                                meta: heroMeta,
+                                installed: host.installedPlugins[hero.id] != nil,
+                                isKo: isKo,
+                                onOpen: {
+                                    appState.activePluginID = hero.id
+                                    appState.selectedTab = .modules
+                                },
+                                onInstall: { installEntry(hero, name: heroMeta.name) },
+                                onInspect: { detailEntry = hero }
+                            )
+                        }
+
+                        if currentFiltered.isEmpty {
+                            emptyStateView
+                        } else {
+                            LazyVGrid(columns: gridColumns, spacing: 16) {
+                                ForEach(currentFiltered) { entry in
+                                    let installed = host.installedPlugins[entry.id] != nil
+                                    let meta = L10n.localizedModuleMeta(id: entry.id, lang: appState.lang, fallback: entry.manifest)
+                                    VisualStoreCard(
+                                        entry: entry,
+                                        meta: meta,
+                                        installed: installed,
+                                        lang: appState.lang,
+                                        onOpen: {
+                                            appState.activePluginID = entry.id
+                                            appState.selectedTab = .modules
+                                        },
+                                        onInstall: { installEntry(entry, name: meta.name) },
+                                        onRemove: { removeEntry(entry, name: meta.name) },
+                                        onInspect: { detailEntry = entry }
+                                    )
+                                    .equatable()
+                                }
+                            }
+                            .padding(.vertical, 2)
+                            .padding(.horizontal, 2)
+                        }
                     }
 
-                    if currentFiltered.isEmpty {
-                        emptyStateView
-                    } else {
-                        LazyVGrid(columns: gridColumns, spacing: 16) {
-                            ForEach(currentFiltered) { entry in
-                                let installed = host.installedPlugins[entry.id] != nil
-                                let meta = L10n.localizedModuleMeta(id: entry.id, lang: appState.lang, fallback: entry.manifest)
-                                VisualStoreCard(
-                                    entry: entry,
-                                    meta: meta,
-                                    installed: installed,
-                                    lang: appState.lang,
-                                    onOpen: {
-                                        appState.activePluginID = entry.id
-                                        appState.selectedTab = .modules
-                                    },
-                                    onInstall: { installEntry(entry, name: meta.name) },
-                                    onRemove: { removeEntry(entry, name: meta.name) },
-                                    onInspect: { detailEntry = entry }
-                                )
-                                .equatable()
-                            }
+                    // 3개 이상 모듈 사용 시 실제 절감액 기반 비침습 GitHub Star 응원 배너 (1회 닫힘 영구 기억)
+                    StoreStarSupportBanner(host: host, appState: appState)
+
+                    // 하단 공식 스토어 신규 모듈 신청 · 피드백 유도 카드
+                    HStack(spacing: 12) {
+                        Glyph("sparkles.rectangle.stack.fill", 18)
+                            .foregroundStyle(M.accent)
+                            .frame(width: 36, height: 36)
+                            .background(M.accent.opacity(0.14), in: M.shape(10))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(appState.t("store.request_cta_title"))
+                                .font(M.Fonts.title)
+                                .foregroundStyle(M.ink)
+                            Text(appState.t("store.request_cta_sub"))
+                                .font(M.Fonts.caption)
+                                .foregroundStyle(M.sub)
                         }
-                        .padding(.vertical, 2)
-                        .padding(.horizontal, 2)
+                        Spacer(minLength: 6)
+                        Action("plus.app.fill", appState.t("store.request_module"), kind: .soft) {
+                            appState.openFeedback(kind: .newModuleRequest)
+                        }
+                        Action("ant.fill", appState.t("community.report_bug"), kind: .soft) {
+                            appState.openFeedback(kind: .bugReport)
+                        }
                     }
+                    .padding(14)
+                    .elevatedCard(16)
                 }
                 .padding(.bottom, 18)
             }
@@ -199,17 +221,6 @@ struct MarketplaceView: View {
         .onChange(of: activeTab) { _, _ in
             selectedCategory = "__ALL__"
         }
-        .overlay {
-            if isDropTargeted {
-                M.shape(20)
-                    .fill(M.wash)
-                    .padding(16)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            handleDroppedPackages(providers)
-        }
         .sheet(item: $detailEntry) { entry in
             ModuleDetailSheet(entry: entry, host: host, appState: appState) {
                 detailEntry = nil
@@ -222,7 +233,7 @@ struct MarketplaceView: View {
     private var inlineSearchField: some View {
         HStack(spacing: 7) {
             Glyph("magnifyingglass", 12).foregroundStyle(M.quiet)
-            TextField(isKo ? "기능·대체 앱 검색..." : "Search tools or apps...", text: $searchQuery)
+            TextField(appState.t("marketplace.search_placeholder"), text: $searchQuery)
                 .textFieldStyle(.plain)
                 .font(M.Fonts.label)
                 .foregroundStyle(M.ink)
@@ -242,11 +253,11 @@ struct MarketplaceView: View {
         ModivSegmentedControl(items: StoreTab.allCases, selection: $activeTab) { tab in
             switch tab {
             case .flagships:
-                return isKo ? "플래그십 \(flagshipEntries.count)" : "Flagships \(flagshipEntries.count)"
+                return "\(appState.t("marketplace.tab_flagships")) \(flagshipEntries.count)"
+            case .packs:
+                return appState.t("marketplace.tab_packs")
             case .installed:
-                return "\(appState.t("marketplace.tab_installed")) \(host.installedPlugins.count)"
-            case .custom:
-                return "\(appState.t("marketplace.tab_custom")) \(customEntries.count)"
+                return "\(appState.t("marketplace.tab_installed")) \(flagshipEntries.filter { host.installedPlugins[$0.id] != nil }.count)"
             }
         }
     }
@@ -282,24 +293,14 @@ struct MarketplaceView: View {
 
     @ViewBuilder
     private var emptyStateView: some View {
-        if activeTab == .custom && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            FlagshipEmptyState(
-                icon: "sparkles",
-                title: isKo ? "아직 등록된 커스텀 플러그인이 없습니다" : "No Custom Plugins Yet",
-                subtitle: isKo
-                    ? "AI·노코드 스튜디오에서 원하는 도구를 만들거나 .modivpkg 파일을 여기에 드래그하세요"
-                    : "Create a custom module in AI Studio or drop a .modivpkg file here",
-                actionTitle: appState.t("marketplace.create_with_ai"),
-                actionIcon: "sparkles"
-            ) {
-                appState.selectedTab = .aiStudio
-            }
-        } else {
-            FlagshipEmptyState(
-                icon: "magnifyingglass",
-                title: appState.t("marketplace.empty"),
-                subtitle: isKo ? "다른 검색어나 필터를 선택해 보세요" : "Try a different keyword or filter"
-            )
+        FlagshipEmptyState(
+            icon: "magnifyingglass",
+            title: appState.t("marketplace.empty"),
+            subtitle: appState.t("marketplace.empty_hint"),
+            actionTitle: appState.t("store.request_module"),
+            actionIcon: "plus.app.fill"
+        ) {
+            appState.openFeedback(kind: .newModuleRequest)
         }
     }
 
@@ -319,6 +320,7 @@ struct MarketplaceView: View {
 
     private func runUpdateCheck() {
         Task { @MainActor in
+            await appState.checkForAppUpdate(userInitiated: true)
             let count = await host.checkForUpdates(includeRemote: true)
             if count > 0 {
                 if host.autoUpdateEnabled {
@@ -327,8 +329,6 @@ struct MarketplaceView: View {
                 } else {
                     appState.showToast(isKo ? "업데이트 가능한 모듈 \(count)개 발견" : "\(count) updates available")
                 }
-            } else {
-                appState.showToast(isKo ? "설치된 모든 모듈이 최신 버전입니다" : "All installed tools are up to date")
             }
         }
     }
@@ -357,44 +357,6 @@ struct MarketplaceView: View {
             appState.showToast(error.localizedDescription)
         }
     }
-
-    private func handleDroppedPackages(_ providers: [NSItemProvider]) -> Bool {
-        var handled = false
-        for provider in providers where provider.canLoadObject(ofClass: URL.self) {
-            handled = true
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                Task { @MainActor in
-                    do {
-                        let pkg = try host.marketplace.importModivPkg(from: url)
-                        let published = try host.publishToMarketplace(pkg)
-                        activeTab = .custom
-                        appState.showToast(published.entry.manifest.name)
-                    } catch {
-                        appState.showToast(error.localizedDescription)
-                    }
-                }
-            }
-        }
-        return handled
-    }
-
-    private func importPackageFromPanel() {
-        let panel = NSOpenPanel()
-        panel.title = appState.t("marketplace.upload_pkg")
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.json, .data]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let pkg = try host.marketplace.importModivPkg(from: url)
-            let published = try host.publishToMarketplace(pkg)
-            activeTab = .custom
-            appState.showToast(published.entry.manifest.name)
-        } catch {
-            appState.showToast(error.localizedDescription)
-        }
-    }
 }
 
 // MARK: - Visual-First App Store Card (Bespoke Stage + 1-Line Plain Copy + 1 Clean CTA)
@@ -409,7 +371,6 @@ private struct VisualStoreCard: View, Equatable {
     let onRemove: () -> Void
     let onInspect: () -> Void
 
-    @State private var isHovered = false
     @Environment(\.colorScheme) private var scheme
 
     static func == (lhs: VisualStoreCard, rhs: VisualStoreCard) -> Bool {
@@ -428,7 +389,7 @@ private struct VisualStoreCard: View, Equatable {
                 StoreCardVisualStage(manifest: entry.manifest, isKo: isKo, height: 124)
 
                 // 대체 앱 1개만 은은한 글래스 태그로 표기 (배지 도배 제거)
-                if let rep = StoreCardCopy.replacesShort(for: entry.manifest, isKo: isKo) {
+                if let rep = StoreCardCopy.replacesShort(for: entry.manifest, lang: lang) {
                     Text(rep)
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(M.ink.opacity(0.84))
@@ -436,23 +397,6 @@ private struct VisualStoreCard: View, Equatable {
                         .padding(.vertical, 3.5)
                         .background(M.card.opacity(scheme == .dark ? 0.78 : 0.86), in: Capsule())
                         .padding(9)
-                }
-
-                // 설치된 카드에 마우스를 올렸을 때만 우상단 제거 아이콘 노출
-                if installed && isHovered {
-                    HStack {
-                        Spacer()
-                        Button(action: onRemove) {
-                            Glyph("trash", 10.5)
-                                .foregroundStyle(M.danger)
-                                .frame(width: 24, height: 24)
-                                .background(M.card.opacity(0.92), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(8)
-                        .help(L10n.t("common.remove", lang: lang))
-                    }
-                    .transition(.opacity)
                 }
             }
 
@@ -464,7 +408,7 @@ private struct VisualStoreCard: View, Equatable {
                         .foregroundStyle(M.ink)
                         .lineLimit(1)
 
-                    Text(StoreCardCopy.tagline(for: entry.id, isKo: isKo, fallback: meta.subtitle))
+                    Text(StoreCardCopy.tagline(for: entry.id, lang: lang, fallback: meta.subtitle))
                         .font(.system(size: 11.5))
                         .foregroundStyle(M.sub)
                         .lineLimit(1)
@@ -486,10 +430,10 @@ private struct VisualStoreCard: View, Equatable {
                     Button(action: onInstall) {
                         Text(L10n.t("common.install", lang: lang))
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(isHovered ? .white : M.accent)
+                            .foregroundStyle(M.accent)
                             .padding(.horizontal, 14)
                             .frame(height: 28)
-                            .background(isHovered ? M.primaryFill : M.accent.opacity(0.14), in: Capsule())
+                            .background(M.accent.opacity(0.14), in: Capsule())
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -498,16 +442,16 @@ private struct VisualStoreCard: View, Equatable {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
         }
-        .background(M.card)
         .clipShape(M.shape(18))
-        .shadow(
-            color: Color.black.opacity(scheme == .dark ? (isHovered ? 0.30 : 0.16) : (isHovered ? 0.095 : 0.05)),
-            radius: isHovered ? 14 : 8,
-            y: isHovered ? 5 : 2.5
+        .background(
+            M.shape(18)
+                .fill(M.card)
+                .shadow(
+                    color: Color.black.opacity(scheme == .dark ? 0.18 : 0.055),
+                    radius: 8,
+                    y: 2.5
+                )
         )
-        .scaleEffect(isHovered ? 1.012 : 1.0)
-        .animation(.easeOut(duration: 0.16), value: isHovered)
-        .onHover { isHovered = $0 }
         .contentShape(M.shape(18))
         .onTapGesture(perform: onInspect)
         .contextMenu {
@@ -550,7 +494,7 @@ private struct ModuleDetailSheet: View {
                     Text(meta.name)
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(M.ink)
-                    Text(StoreCardCopy.tagline(for: entry.id, isKo: isKo, fallback: meta.subtitle))
+                    Text(StoreCardCopy.tagline(for: entry.id, lang: appState.lang, fallback: meta.subtitle))
                         .font(.system(size: 13.5))
                         .foregroundStyle(M.sub)
                 }
@@ -583,18 +527,16 @@ private struct ModuleDetailSheet: View {
                 safetyRow(
                     icon: "wifi.slash",
                     text: entry.manifest.scorecard.offlineOnly
-                        ? (isKo ? "100% 오프라인 실행 — 외부 서버 전송 없음" : "100% offline — zero cloud tracking")
-                        : (isKo ? "허용된 HTTPS 도메인만 제한적으로 통신" : "Scoped HTTPS to allowlisted domains only")
+                        ? appState.t("store.safety_offline")
+                        : appState.t("store.safety_https")
                 )
                 safetyRow(
                     icon: "trash.slash",
-                    text: isKo ? "삭제 시 볼트·캐시·설정 0 Bytes 완전 소거" : "0 Bytes left behind on uninstall"
+                    text: appState.t("store.safety_zero_byte")
                 )
                 safetyRow(
                     icon: "memorychip",
-                    text: isKo
-                        ? "최대 메모리 예산 \(entry.manifest.scorecard.memoryBudgetMB) MB 단일 볼트 격리"
-                        : "Single-vault isolated within \(entry.manifest.scorecard.memoryBudgetMB) MB budget"
+                    text: L10n.tf("store.safety_budget", lang: appState.lang, entry.manifest.scorecard.memoryBudgetMB)
                 )
             }
             .padding(14)
@@ -627,15 +569,26 @@ private struct ModuleDetailSheet: View {
                     }
                 }
                 Spacer()
-                if !entry.isOfficial {
-                    Action("square.and.arrow.down", isKo ? ".modivpkg 내보내기" : "Export", kind: .soft) {
-                        exportPackage()
-                    }
+                Action("ant.fill", appState.t("community.report_bug"), kind: .soft) {
+                    appState.openFeedback(
+                        kind: .bugReport,
+                        moduleID: entry.id,
+                        moduleName: meta.name,
+                        moduleVersion: entry.manifest.version
+                    )
+                }
+                Action("lightbulb.fill", appState.t("community.feature_request"), kind: .soft) {
+                    appState.openFeedback(
+                        kind: .featureRequest,
+                        moduleID: entry.id,
+                        moduleName: meta.name,
+                        moduleVersion: entry.manifest.version
+                    )
                 }
             }
         }
         .padding(22)
-        .frame(width: 520)
+        .frame(width: 540)
         .background(M.canvas)
     }
 
@@ -643,20 +596,6 @@ private struct ModuleDetailSheet: View {
         HStack(spacing: 8) {
             Glyph(icon, 13).foregroundStyle(M.ok).frame(width: 18)
             Text(text).font(M.Fonts.label).foregroundStyle(M.ink)
-        }
-    }
-
-    private func exportPackage() {
-        guard let pkg = try? host.marketplace.fetchPackage(pluginID: self.entry.id) else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(self.entry.id).modivpkg"
-        panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try host.marketplace.exportModivPkg(pkg, to: url)
-            appState.showToast(url.lastPathComponent)
-        } catch {
-            appState.showToast(error.localizedDescription)
         }
     }
 }

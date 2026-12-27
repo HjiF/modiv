@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-27T16:45:00+09:00",
+  "items": [
+    {
+      "id": "modiv-v1-opensource-launch",
+      "publishedAt": "2026-12-27",
+      "severity": "release",
+      "pinned": true,
+      "titleKo": "Modiv 무료 오픈소스 공식 출범 · 26종 네이티브 플래그십 스토어",
+      "titleEn": "Modiv Free Open-Source Launch — 26 Native Flagship Studios",
+      "bodyKo": "MX 마우스 프로(HID++ 2.0), 디스플레이 DDC Pro(실측 1:1 버스 동기화·RGB·HDR·공장 초기화), 윈도우 드래그 스냅, 코어 엔진 분리 등 26종 네이티브 도구를 무료 오픈소스로 공개합니다. 버그 신고나 스토어 신규 모듈 신청은 앱 내 버튼으로 바로 접수하실 수 있습니다.",
+      "bodyEn": "26 native macOS studios including MX Mouse Pro (HID++ 2.0), Display DDC Pro (true hardware sync, RGB, HDR, factory reset), drag-to-edge Window Snap, and Core Engine separation are now 100% free and open source.",
+      "actionLabelKo": "신규 모듈 신청하기",
+      "actionLabelEn": "Request a Module",
+      "actionURL": "https://github.com/ezBuilder/modiv/issues/new?template=module-request.yml&labels=new-module-request"
+    },
+    {
+      "id": "modiv-display-ddc-pro-upgrade",
+      "publishedAt": "2026-12-27",
+      "severity": "info",
+      "pinned": false,
+      "titleKo": "디스플레이 DDC Pro 실측 동기화 및 공장 초기화 지원",
+      "titleEn": "Display DDC Pro True Hardware Sync & Factory Reset",
+      "bodyKo": "Apple Silicon 멀티모니터 환경에서 IOAVService 1:1 버스 정밀 매칭, 실시간 밝기·명암·음량 실측 읽기, RGB 게인·색온도·선명도·ColorSync ICC 프로필·HDR·회전·미러링·공장 초기화(VCP 0x04) 및 VCP 전문가 콘솔을 지원합니다.",
+      "bodyEn": "Added exact Apple Silicon IOAVService bus matching, live VCP readback, RGB gain, sharpness, ColorSync ICC profiles, HDR toggle, rotation, mirroring, factory reset (VCP 0x04), and raw VCP console.",
+      "actionLabelKo": "릴리스 노트 보기",
+      "actionLabelEn": "View Releases",
+      "actionURL": "https://github.com/ezBuilder/modiv/releases"
+    }
+  ]
+}

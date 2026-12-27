@@ -7,11 +7,11 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var host: PluginHost
     @ObservedObject var appState: ModivAppState
+    @ObservedObject private var coreCtrl = CoreDaemonController.shared
     var availableWidth: CGFloat = 1040
     var onCopyPlain: (String) -> Void = { _ in }
 
     @State private var copiedTCC = false
-    @State private var savedRegistry = false
     @State private var showUninstallConfirm = false
     @State private var uninstallReport: SelfUninstallReport?
     @State private var permissionStatuses: [TCCPermissionStatus] = PermissionCenter.shared.allStatuses()
@@ -31,7 +31,7 @@ struct SettingsView: View {
                     sectionHeader(
                         icon: "paintbrush.fill",
                         tint: M.accent,
-                        title: isKo ? "화면 테마 및 언어" : "Appearance & Language"
+                        title: appState.t("settings.appearance_lang")
                     )
 
                     HStack(spacing: 12) {
@@ -47,29 +47,57 @@ struct SettingsView: View {
                             : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                         spacing: 12
                     ) {
-                        // 언어 선택 카드
+                        // 8개국어 표시 언어 선택 카드
                         HStack(spacing: 12) {
                             iconBadge("globe", tint: M.categoryTint("입력"))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(appState.t("settings.language"))
                                     .font(M.Fonts.title)
                                     .foregroundStyle(M.ink)
-                                Text(isKo ? "26종 모듈 즉시 전환" : "Instant bilingual switch")
+                                Text(appState.t("settings.language_sub"))
                                     .font(M.Fonts.caption)
                                     .foregroundStyle(M.sub)
                             }
                             Spacer(minLength: 4)
-                            ModivSegmentedControl(
-                                items: AppLanguage.allCases,
-                                selection: Binding(
-                                    get: { appState.language },
-                                    set: { appState.setLanguage($0, host: host) }
-                                )
-                            ) { option in
-                                option == .system
-                                    ? (isKo ? "자동" : "Auto")
-                                    : (option == .ko ? "한" : "EN")
+                            Menu {
+                                Button {
+                                    appState.setLanguage(.system, host: host)
+                                } label: {
+                                    if appState.language == .system {
+                                        Label(AppLanguage.system.menuTitle(in: appState.lang), systemImage: "checkmark")
+                                    } else {
+                                        Text(AppLanguage.system.menuTitle(in: appState.lang))
+                                    }
+                                }
+                                Divider()
+                                ForEach(AppLanguage.selectableExplicit) { option in
+                                    Button {
+                                        appState.setLanguage(option, host: host)
+                                    } label: {
+                                        if appState.language == option {
+                                            Label(option.menuTitle(in: appState.lang), systemImage: "checkmark")
+                                        } else {
+                                            Text(option.menuTitle(in: appState.lang))
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(appState.language == .system ? appState.t("settings.lang_system_auto") : appState.lang.nativeName)
+                                        .font(M.Fonts.label)
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(M.ink)
+                                        .lineLimit(1)
+                                    Glyph("chevron.up.chevron.down", 9.5)
+                                        .foregroundStyle(M.sub)
+                                }
+                                .padding(.horizontal, 11)
+                                .frame(height: 30)
+                                .background(M.over, in: M.shape(9))
                             }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
                         }
                         .padding(14)
                         .elevatedCard(16)
@@ -78,10 +106,10 @@ struct SettingsView: View {
                         HStack(spacing: 12) {
                             iconBadge("leaf.fill", tint: M.ok)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(isKo ? "초절전 메모리 모드" : "Memory Saver")
+                                Text(appState.t("settings.memory_saver"))
                                     .font(M.Fonts.title)
                                     .foregroundStyle(M.ink)
-                                Text(isKo ? "글래스 단순화 · 상주 RAM 최소화" : "Simplify glass for ultra-low RAM")
+                                Text(appState.t("settings.memory_saver_sub"))
                                     .font(M.Fonts.caption)
                                     .foregroundStyle(M.sub)
                                     .lineLimit(1)
@@ -110,7 +138,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             iconBadge("command", tint: FlagshipPalette.indigo)
-                            Text(isKo ? "단축키 · 메뉴바" : "Shortcuts & Menu Bar")
+                            Text(appState.t("settings.shortcuts_menubar"))
                                 .font(M.Fonts.title)
                                 .foregroundStyle(M.ink)
                             Spacer()
@@ -150,17 +178,29 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             iconBadge("arrow.triangle.2.circlepath", tint: M.accent)
-                            Text(isKo ? "업데이트 · 자동 실행" : "Updates & Startup")
+                            Text(appState.t("settings.updates_startup"))
                                 .font(M.Fonts.title)
                                 .foregroundStyle(M.ink)
                             Spacer()
-                            Action("arrow.clockwise", isKo ? "확인" : "Check", kind: .soft) {
+                            Action("arrow.clockwise", appState.t("common.check_now"), kind: .soft) {
                                 runUpdateCheck()
                             }
                         }
 
                         compactMetricRow(
-                            title: isKo ? "모듈 SemVer 자동 업데이트" : "Auto-Update Modules",
+                            title: appState.t("settings.auto_check_app"),
+                            trailing: {
+                                Button {
+                                    appState.autoCheckAppUpdates.toggle()
+                                } label: {
+                                    ModivSwitch(isOn: appState.autoCheckAppUpdates)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        )
+
+                        compactMetricRow(
+                            title: appState.t("settings.auto_update_modules"),
                             trailing: {
                                 Button {
                                     host.setAutoUpdateEnabled(!host.autoUpdateEnabled)
@@ -172,10 +212,47 @@ struct SettingsView: View {
                         )
 
                         compactMetricRow(
-                            title: isKo ? "Mac 시작 시 자동 실행" : "Launch at Login",
+                            title: appState.t("settings.launch_at_login"),
                             trailing: {
-                                Action("arrow.up.right", isKo ? "설정" : "Open", kind: .soft) {
-                                    SMAppService.openSystemSettingsLoginItems()
+                                HStack(spacing: 6) {
+                                    if coreCtrl.loginItemRequiresApproval {
+                                        Action("arrow.up.right", isKo ? "승인" : "Approve", kind: .soft) {
+                                            SMAppService.openSystemSettingsLoginItems()
+                                        }
+                                    }
+                                    Button {
+                                        let next = !coreCtrl.isLoginItemEnabled
+                                        let res = coreCtrl.setLoginItemEnabled(next)
+                                        appState.showToast(isKo ? res.messageKo : res.messageEn)
+                                    } label: {
+                                        ModivSwitch(isOn: coreCtrl.isLoginItemEnabled)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        )
+
+                        compactMetricRow(
+                            title: appState.t("settings.core_daemon"),
+                            trailing: {
+                                HStack(spacing: 6) {
+                                    if let daemon = coreCtrl.runningDaemonStatus {
+                                        StatusPill(label: "PID \(daemon.pid)", tone: .ok)
+                                    } else if coreCtrl.coreServiceRequiresApproval {
+                                        Action("arrow.up.right", isKo ? "승인" : "Approve", kind: .soft) {
+                                            SMAppService.openSystemSettingsLoginItems()
+                                        }
+                                    }
+                                    Button {
+                                        let next = !coreCtrl.isCoreServiceEnabled
+                                        Task { @MainActor in
+                                            let res = await coreCtrl.setCoreServiceEnabled(next, host: host)
+                                            appState.showToast(isKo ? res.messageKo : res.messageEn)
+                                        }
+                                    } label: {
+                                        ModivSwitch(isOn: coreCtrl.isCoreServiceEnabled)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         )
@@ -203,7 +280,7 @@ struct SettingsView: View {
                         sectionHeader(
                             icon: "lock.shield.fill",
                             tint: M.ok,
-                            title: isKo ? "macOS 시스템 권한" : "macOS System Permissions"
+                            title: appState.t("settings.permissions")
                         )
                         Spacer()
                         let grantedCount = permissionStatuses.filter(\.isGranted).count
@@ -211,7 +288,7 @@ struct SettingsView: View {
                             label: "\(grantedCount)/\(permissionStatuses.count)",
                             tone: grantedCount == permissionStatuses.count ? .ok : .accent
                         )
-                        Action("wand.and.stars", isKo ? "권한 설정 튜토리얼" : "Setup Tutorial", kind: .soft) {
+                        Action("wand.and.stars", appState.t("settings.setup_tutorial"), kind: .soft) {
                             appState.showPermissionOnboarding = true
                         }
                         Tool("arrow.clockwise", appState.t("common.refresh"), side: 26) {
@@ -266,50 +343,50 @@ struct SettingsView: View {
                     }
                 }
 
-                // 4. AI 엔진 & 원격 스토어 + 0-Byte 완전 제거
+                // 4. 공지 · 피드백 · 오픈소스 커뮤니티 + 0-Byte 완전 제거
                 LazyVGrid(
                     columns: isCompact
                         ? [GridItem(.flexible())]
                         : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                     spacing: 12
                 ) {
-                    // AI & 원격 레지스트리
+                    // 커뮤니티 · 피드백 · 공지사항 카드
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            iconBadge("sparkles", tint: M.categoryTint("디자인"))
-                            Text(isKo ? "AI 스튜디오 · 원격 스토어" : "AI Studio & Registry")
+                            iconBadge("megaphone.fill", tint: M.accent)
+                            Text(appState.t("settings.community_card_title"))
                                 .font(M.Fonts.title)
                                 .foregroundStyle(M.ink)
                             Spacer()
-                            if savedRegistry {
-                                StatusPill(label: isKo ? "저장됨" : "Saved", tone: .ok)
-                            }
+                            StatusPill(label: "MIT · v\(ModivCommunityConfig.currentAppVersion)", tone: .accent)
                         }
 
-                        HStack(spacing: 8) {
-                            Text(isKo ? "기본 AI 엔진" : "AI Engine")
-                                .font(M.Fonts.label)
-                                .foregroundStyle(M.sub)
-                            Spacer()
-                            Picker("", selection: $appState.selectedAIProvider) {
-                                ForEach(AIProviderKind.allCases) { provider in
-                                    Text(provider.rawValue).tag(provider)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .frame(width: 150)
-                        }
-                        .padding(.horizontal, 11)
-                        .frame(height: 36)
-                        .background(M.over, in: M.shape(10))
+                        Text(appState.t("settings.community_card_desc"))
+                            .font(M.Fonts.caption)
+                            .foregroundStyle(M.sub)
 
-                        HStack(spacing: 6) {
-                            Field(hint: "https://modiv.ezbuilder.app", value: $appState.marketplaceRegistryURL, icon: "globe")
-                            Action("checkmark", appState.t("common.save"), kind: .soft) {
-                                host.saveRemoteRegistryURL(appState.marketplaceRegistryURL)
-                                savedRegistry = true
-                                appState.showToast(isKo ? "원격 스토어 주소 저장됨" : "Remote registry URL saved")
+                        FlowChipLayout(spacing: 7, rowSpacing: 7) {
+                            Action("bell.badge.fill", appState.t("community.announcements"), kind: .primary) {
+                                appState.showCommunityCenter = true
+                            }
+                            Action("plus.app.fill", appState.t("store.request_module"), kind: .soft) {
+                                appState.openFeedback(kind: .newModuleRequest)
+                            }
+                            Action("ant.fill", appState.t("community.report_bug"), kind: .soft) {
+                                appState.openFeedback(kind: .bugReport)
+                            }
+                            Action("lightbulb.fill", appState.t("community.feature_request"), kind: .soft) {
+                                appState.openFeedback(kind: .featureRequest)
+                            }
+                            Action(
+                                appState.hasStarredGitHub ? "star.fill" : "star",
+                                appState.formattedStarCount.map { "GitHub Star (\($0))" } ?? appState.t("star.cta_button"),
+                                kind: appState.hasStarredGitHub ? .soft : .primary
+                            ) {
+                                appState.openGitHubStar()
+                            }
+                            Action("heart.fill", appState.t("community.sponsors"), kind: .soft) {
+                                NSWorkspace.shared.open(ModivCommunityConfig.sponsorsWebURL)
                             }
                         }
                     }
@@ -328,9 +405,7 @@ struct SettingsView: View {
                             StatusPill(label: "0 Bytes", tone: .ok)
                         }
 
-                        Text(isKo
-                             ? "단일 볼트 구조로 삭제 시 Mac에 찌꺼기 파일이나 plist를 남기지 않습니다."
-                             : "Single-vault architecture leaves zero leftover files or plists.")
+                        Text(appState.t("settings.self_uninstall_desc"))
                             .font(M.Fonts.caption)
                             .foregroundStyle(M.sub)
 
@@ -347,13 +422,13 @@ struct SettingsView: View {
                         HStack(spacing: 8) {
                             Action(
                                 copiedTCC ? "checkmark" : "doc.on.doc",
-                                copiedTCC ? appState.t("common.copied") : (isKo ? "명령 복사" : "Copy TCC"),
+                                copiedTCC ? appState.t("common.copied") : appState.t("settings.copy_tcc"),
                                 kind: .soft
                             ) {
                                 onCopyPlain(uninstaller.tccResetSnippet)
                                 copiedTCC = true
                             }
-                            Action("xmark.bin", isKo ? "제거 점검" : "Dry-Run Purge", kind: .destructive) {
+                            Action("xmark.bin", appState.t("settings.dry_run_purge"), kind: .destructive) {
                                 uninstallReport = uninstaller.prepareCleanUninstall(vaultRootURL: host.vault.rootURL, dryRun: true)
                                 showUninstallConfirm = true
                             }
@@ -383,6 +458,7 @@ struct SettingsView: View {
                 appState.marketplaceRegistryURL = host.loadRemoteRegistryURL()
             }
             permissionStatuses = PermissionCenter.shared.allStatuses()
+            coreCtrl.refreshServiceStatuses()
         }
     }
 
@@ -490,14 +566,13 @@ struct SettingsView: View {
 
     private func runUpdateCheck() {
         Task { @MainActor in
+            await appState.checkForAppUpdate(userInitiated: true)
             let cnt = await host.checkForUpdates(includeRemote: true)
             if cnt > 0 && host.autoUpdateEnabled {
                 let applied = host.updateAllPlugins()
                 appState.showToast(isKo ? "\(applied)개 모듈 자동 업데이트 완료" : "Auto-updated \(applied) tools")
             } else if cnt > 0 {
                 appState.showToast(isKo ? "업데이트 가능 \(cnt)개 발견" : "\(cnt) updates available")
-            } else {
-                appState.showToast(isKo ? "모든 모듈이 최신 버전입니다" : "All tools are up to date")
             }
         }
     }

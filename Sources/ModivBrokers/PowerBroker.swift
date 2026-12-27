@@ -268,6 +268,9 @@ public final class PowerBroker: @unchecked Sendable {
     private var powerRing: [Double] = []
     private var tempRing: [Double] = []
 
+    /// 사용자가 잠자기 방지를 켜거나 끌 때 호출되는 영속 저장 콜백(앱 종료 teardown 시에는 호출하지 않음).
+    public var onPersistKeepAwake: (@Sendable (_ enabled: Bool, _ untilEpoch: Int, _ allowDisplaySleep: Bool) -> Void)?
+
     public init(privateGuards: PrivateAPIGuards = .shared) {
         self.privateGuards = privateGuards
     }
@@ -784,10 +787,17 @@ public final class PowerBroker: @unchecked Sendable {
     public func setKeepAwake(
         enabled: Bool,
         durationMinutes: Int = 0,
-        allowDisplaySleep: Bool = false
+        allowDisplaySleep: Bool = false,
+        persist: Bool = true
     ) -> Bool {
         if !enabled {
             disableKeepAwake()
+            if persist {
+                lock.lock()
+                let cb = onPersistKeepAwake
+                lock.unlock()
+                cb?(false, 0, allowDisplaySleep)
+            }
             return true
         }
 
@@ -804,10 +814,18 @@ public final class PowerBroker: @unchecked Sendable {
             return false
         }
 
+        let untilEpoch: Int
         if durationMinutes > 0 {
-            awakeUntil = Date().addingTimeInterval(TimeInterval(durationMinutes * 60))
+            let untilDate = Date().addingTimeInterval(TimeInterval(durationMinutes * 60))
+            awakeUntil = untilDate
+            untilEpoch = Int(untilDate.timeIntervalSince1970)
             let work = DispatchWorkItem { [weak self] in
-                self?.disableKeepAwake()
+                guard let self else { return }
+                self.disableKeepAwake()
+                self.lock.lock()
+                let cb = self.onPersistKeepAwake
+                self.lock.unlock()
+                cb?(false, 0, false)
             }
             timerWorkItem = work
             DispatchQueue.global(qos: .utility).asyncAfter(
@@ -816,8 +834,12 @@ public final class PowerBroker: @unchecked Sendable {
             )
         } else {
             awakeUntil = nil
+            untilEpoch = 0
         }
+        let cb = persist ? onPersistKeepAwake : nil
         lock.unlock()
+
+        cb?(true, untilEpoch, allowDisplaySleep)
         return true
     }
 

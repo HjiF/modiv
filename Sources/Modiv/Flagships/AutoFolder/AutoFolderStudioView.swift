@@ -255,13 +255,10 @@ struct AutoFolderStudioView: View {
                                 ModivSwitch(isOn: rule.enabled)
                             }
                             .buttonStyle(.plain)
-                            Button {
+                            Tool("trash", isKo ? "규칙 삭제" : "Delete Rule", side: 24) {
                                 rules.removeAll { $0.id == rule.id }
                                 AutoFolderBroker.shared.setRules(rules)
-                            } label: {
-                                Glyph("trash", 12).foregroundStyle(M.sub)
                             }
-                            .buttonStyle(.plain)
                         }
                         .padding(11)
                         .background(M.over, in: M.shape(11))

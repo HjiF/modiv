@@ -2,9 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export RUSTUP_HOME=/Users/ezbuilder/.rustup
-export CARGO_HOME=/Users/ezbuilder/.cargo
-export PATH="/Users/ezbuilder/.cargo/bin:/opt/homebrew/bin:$PATH"
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export PATH="$CARGO_HOME/bin:/opt/homebrew/bin:$PATH"
 
 config=debug
 identity=-
@@ -53,11 +53,15 @@ mkdir -p .ai/tmp
 temp="$(mktemp -d "$PWD/.ai/tmp/modiv.XXXXXX")"
 trap 'rm -rf "$temp"' EXIT
 app="$temp/Modiv.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/BundledPlugins" "$temp/Modiv.iconset"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/BundledPlugins" "$app/Contents/Library/LaunchAgents" "$temp/Modiv.iconset"
 
 cp "$binary" "$app/Contents/MacOS/Modiv"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp -R Resources/BundledPlugins/. "$app/Contents/Resources/BundledPlugins/"
+if [[ -f Resources/app.ezbuilder.modiv.core.plist ]]; then
+  cp Resources/app.ezbuilder.modiv.core.plist "$app/Contents/Library/LaunchAgents/app.ezbuilder.modiv.core.plist"
+  plutil -lint "$app/Contents/Library/LaunchAgents/app.ezbuilder.modiv.core.plist"
+fi
 
 if [[ "$identity" == - ]]; then
   plutil -replace CFBundleIdentifier -string app.ezbuilder.modiv.dev "$app/Contents/Info.plist"

@@ -74,6 +74,8 @@ public final class PrivateAPIGuards: @unchecked Sendable {
     private let ioKitHandle: UnsafeMutableRawPointer?
     private let mediaRemoteHandle: UnsafeMutableRawPointer?
     private let displayServicesHandle: UnsafeMutableRawPointer?
+    private let coreDisplayHandle: UnsafeMutableRawPointer?
+    private let skyLightHandle: UnsafeMutableRawPointer?
 
     // IOAVService C signatures (Apple Silicon DDC/CI)
     private typealias IOAVServiceCreateFn = @convention(c) (CFAllocator?) -> Unmanaged<AnyObject>?
@@ -84,6 +86,12 @@ public final class PrivateAPIGuards: @unchecked Sendable {
     // DisplayServices C signatures
     private typealias DSGetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     private typealias DSSetBrightnessFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
+
+    // CoreDisplay HDR & SkyLight Rotation C signatures
+    private typealias CDSupportsHDRFn = @convention(c) (CGDirectDisplayID) -> Bool
+    private typealias CDIsHDRFn = @convention(c) (CGDirectDisplayID) -> Bool
+    private typealias CDSetHDRFn = @convention(c) (CGDirectDisplayID, Bool) -> Void
+    private typealias SLSSetRotationFn = @convention(c) (CGDirectDisplayID, Int32) -> Int32
 
     // MediaRemote C signatures
     private typealias MRGetNowPlayingInfoFn = @convention(c) (DispatchQueue, @escaping @convention(block) (CFDictionary?) -> Void) -> Void
@@ -97,6 +105,11 @@ public final class PrivateAPIGuards: @unchecked Sendable {
     private let dsGetBrightnessFn: DSGetBrightnessFn?
     private let dsSetBrightnessFn: DSSetBrightnessFn?
 
+    private let cdSupportsHDRFn: CDSupportsHDRFn?
+    private let cdIsHDRFn: CDIsHDRFn?
+    private let cdSetHDRFn: CDSetHDRFn?
+    private let slsSetRotationFn: SLSSetRotationFn?
+
     private let mrGetNowPlayingFn: MRGetNowPlayingInfoFn?
     private let mrSendCommandFn: MRSendCommandFn?
 
@@ -105,6 +118,8 @@ public final class PrivateAPIGuards: @unchecked Sendable {
         self.ioKitHandle = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY)
         self.mediaRemoteHandle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY)
         self.displayServicesHandle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
+        self.coreDisplayHandle = dlopen("/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY)
+        self.skyLightHandle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
 
         if let h = ioKitHandle {
             self.avCreateFn = dlsym(h, "IOAVServiceCreate").map { unsafeBitCast($0, to: IOAVServiceCreateFn.self) }
@@ -124,6 +139,22 @@ public final class PrivateAPIGuards: @unchecked Sendable {
         } else {
             self.dsGetBrightnessFn = nil
             self.dsSetBrightnessFn = nil
+        }
+
+        if let h = coreDisplayHandle {
+            self.cdSupportsHDRFn = dlsym(h, "CoreDisplay_Display_SupportsHDRMode").map { unsafeBitCast($0, to: CDSupportsHDRFn.self) }
+            self.cdIsHDRFn = dlsym(h, "CoreDisplay_Display_IsHDRModeEnabled").map { unsafeBitCast($0, to: CDIsHDRFn.self) }
+            self.cdSetHDRFn = dlsym(h, "CoreDisplay_Display_SetHDRModeEnabled").map { unsafeBitCast($0, to: CDSetHDRFn.self) }
+        } else {
+            self.cdSupportsHDRFn = nil
+            self.cdIsHDRFn = nil
+            self.cdSetHDRFn = nil
+        }
+
+        if let h = skyLightHandle ?? displayServicesHandle {
+            self.slsSetRotationFn = dlsym(h, "SLSSetDisplayRotation").map { unsafeBitCast($0, to: SLSSetRotationFn.self) }
+        } else {
+            self.slsSetRotationFn = nil
         }
 
         if let h = mediaRemoteHandle {
@@ -198,6 +229,35 @@ public final class PrivateAPIGuards: @unchecked Sendable {
         guard let fn = dsSetBrightnessFn else { return false }
         let clamped = max(0, min(1, value))
         return fn(displayID, clamped) == 0
+    }
+
+    // MARK: - 3b. CoreDisplay HDR & SkyLight Rotation Guards
+
+    public func supportsHDRMode(displayID: CGDirectDisplayID) -> Bool {
+        cdSupportsHDRFn?(displayID) ?? false
+    }
+
+    public func isHDRModeEnabled(displayID: CGDirectDisplayID) -> Bool {
+        cdIsHDRFn?(displayID) ?? false
+    }
+
+    @discardableResult
+    public func setHDRModeEnabled(displayID: CGDirectDisplayID, enabled: Bool) -> Bool {
+        guard let fn = cdSetHDRFn, supportsHDRMode(displayID: displayID) else { return false }
+        fn(displayID, enabled)
+        return true
+    }
+
+    public var isDisplayRotationAvailable: Bool {
+        slsSetRotationFn != nil
+    }
+
+    @discardableResult
+    public func setDisplayRotation(displayID: CGDirectDisplayID, degrees: Int) -> Bool {
+        guard let fn = slsSetRotationFn else { return false }
+        let normalized = ((degrees % 360) + 360) % 360
+        guard [0, 90, 180, 270].contains(normalized) else { return false }
+        return fn(displayID, Int32(normalized)) == 0
     }
 
     // MARK: - 4. AppleSMC Guard (Read Telemetry + Safe Unprivileged Write Fallback)

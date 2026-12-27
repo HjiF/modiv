@@ -31,17 +31,61 @@ public enum DashboardWidgetKind: String, Codable, CaseIterable, Identifiable, Se
     }
 
     public func title(isKo: Bool) -> String {
+        title(lang: isKo ? .ko : .en)
+    }
+
+    public func title(lang: ResolvedLanguage) -> String {
         switch self {
-        case .macPulse: return isKo ? "시스템 펄스" : "Mac Pulse"
-        case .powerArc: return isKo ? "전력 · 배터리" : "Power"
-        case .controlPad: return isKo ? "제어 센터" : "Controls"
-        case .clipboardPeek: return isKo ? "클립보드" : "Clipboard"
-        case .storageDonut: return isKo ? "저장 공간" : "Storage"
-        case .livePorts: return isKo ? "로컬 포트" : "Local Ports"
-        case .audioMini: return isKo ? "오디오 믹서" : "Audio"
-        case .windowSnap: return isKo ? "윈도우 스냅" : "Window Snap"
-        case .meetingFocus: return isKo ? "미팅 · 집중" : "Focus"
-        case .studioDock: return isKo ? "스튜디오 독" : "Studio Dock"
+        case .macPulse:
+            switch lang {
+            case .ko: return "시스템 펄스"
+            case .en: return "Mac Pulse"
+            case .ja: return "システムパルス"
+            case .zhHans: return "系统脉冲"
+            case .zhHant: return "系統脈衝"
+            case .es: return "Pulso del Mac"
+            case .de: return "System-Puls"
+            case .fr: return "Pouls du Mac"
+            }
+        case .powerArc: return L10n.t("home.power", lang: lang)
+        case .controlPad:
+            switch lang {
+            case .ko: return "제어 센터"
+            case .en: return "Controls"
+            case .ja: return "コントロール"
+            case .zhHans: return "控制中心"
+            case .zhHant: return "控制中心"
+            case .es: return "Controles"
+            case .de: return "Steuerung"
+            case .fr: return "Contrôles"
+            }
+        case .clipboardPeek: return L10n.t("home.clipboard", lang: lang)
+        case .storageDonut: return L10n.t("home.storage", lang: lang)
+        case .livePorts: return L10n.t("home.local_ports", lang: lang)
+        case .audioMini:
+            switch lang {
+            case .ko: return "오디오 믹서"
+            case .en: return "Audio"
+            case .ja: return "オーディオ"
+            case .zhHans: return "音频混音"
+            case .zhHant: return "音訊混音"
+            case .es: return "Audio"
+            case .de: return "Audio"
+            case .fr: return "Audio"
+            }
+        case .windowSnap: return L10n.t("home.window_snap", lang: lang)
+        case .meetingFocus: return L10n.t("home.focus", lang: lang)
+        case .studioDock:
+            switch lang {
+            case .ko: return "스튜디오 독"
+            case .en: return "Studio Dock"
+            case .ja: return "スタジオドック"
+            case .zhHans: return "工具坞"
+            case .zhHant: return "工具列"
+            case .es: return "Dock"
+            case .de: return "Studio-Dock"
+            case .fr: return "Dock Studio"
+            }
         }
     }
 
@@ -151,11 +195,55 @@ public enum BentoLayoutPreset: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 
     public func title(isKo: Bool) -> String {
+        title(lang: isKo ? .ko : .en)
+    }
+
+    public func title(lang: ResolvedLanguage) -> String {
         switch self {
-        case .balanced: return isKo ? "균형형" : "Balanced"
-        case .developer: return isKo ? "개발자" : "Developer"
-        case .minimal: return isKo ? "미니멀" : "Minimal"
-        case .studioAll: return isKo ? "올인원" : "All-in-One"
+        case .balanced:
+            switch lang {
+            case .ko: return "균형형"
+            case .en: return "Balanced"
+            case .ja: return "バランス"
+            case .zhHans: return "均衡型"
+            case .zhHant: return "均衡型"
+            case .es: return "Equilibrado"
+            case .de: return "Ausgewogen"
+            case .fr: return "Équilibré"
+            }
+        case .developer:
+            switch lang {
+            case .ko: return "개발자"
+            case .en: return "Developer"
+            case .ja: return "開発者"
+            case .zhHans: return "开发者"
+            case .zhHant: return "開發者"
+            case .es: return "Desarrollador"
+            case .de: return "Entwickler"
+            case .fr: return "Développeur"
+            }
+        case .minimal:
+            switch lang {
+            case .ko: return "미니멀"
+            case .en: return "Minimal"
+            case .ja: return "ミニマル"
+            case .zhHans: return "极简"
+            case .zhHant: return "極簡"
+            case .es: return "Minimalista"
+            case .de: return "Minimal"
+            case .fr: return "Minimaliste"
+            }
+        case .studioAll:
+            switch lang {
+            case .ko: return "올인원"
+            case .en: return "All-in-One"
+            case .ja: return "オールインワン"
+            case .zhHans: return "全能"
+            case .zhHant: return "全能"
+            case .es: return "Todo en uno"
+            case .de: return "Komplett"
+            case .fr: return "Tout-en-un"
+            }
         }
     }
 

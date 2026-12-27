@@ -218,6 +218,61 @@ final class FlagshipWorkspaceInputTests: XCTestCase {
         XCTAssertEqual(decodedRules, [rule])
     }
 
+    func testDragToEdgeSnapZonesGlobalShortcutsAndVaultIPCHook() throws {
+        // 1. Rectangle-style Drag-to-Edge 8존(4가장자리 + 4코너) + 중앙 무간섭 정밀 검증
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let visible = CGRect(x: 0, y: 60, width: 1512, height: 884) // y: 60...944
+
+        XCTAssertEqual(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 5, y: 500), screenFrame: screen, visibleFrame: visible), "left")
+        XCTAssertEqual(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 1506, y: 500), screenFrame: screen, visibleFrame: visible), "right")
+        XCTAssertEqual(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 750, y: 940), screenFrame: screen, visibleFrame: visible), "maximize")
+        XCTAssertEqual(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 750, y: 64), screenFrame: screen, visibleFrame: visible), "bottom")
+        XCTAssertEqual(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 10, y: 938), screenFrame: screen, visibleFrame: visible), "top_left")
+        XCTAssertEqual(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 1504, y: 938), screenFrame: screen, visibleFrame: visible), "top_right")
+        XCTAssertEqual(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 10, y: 66), screenFrame: screen, visibleFrame: visible), "bottom_left")
+        XCTAssertEqual(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 1504, y: 66), screenFrame: screen, visibleFrame: visible), "bottom_right")
+        XCTAssertNil(WindowSwitcherEngine.resolveDragEdgePreset(cursor: CGPoint(x: 750, y: 500), screenFrame: screen, visibleFrame: visible))
+
+        // 2. Rectangle 표준 17종 전역 단축키 매핑 검증
+        let ctrlOpt: CGEventFlags = [.maskControl, .maskAlternate]
+        let ctrlOptCmd: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 123, flags: ctrlOpt), .snap("left"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 124, flags: ctrlOpt), .snap("right"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 126, flags: ctrlOpt), .snap("top"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 125, flags: ctrlOpt), .snap("bottom"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 36, flags: ctrlOpt), .snap("maximize"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 8, flags: ctrlOpt), .snap("center"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 51, flags: ctrlOpt), .restore)
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 32, flags: ctrlOpt), .snap("top_left"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 34, flags: ctrlOpt), .snap("top_right"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 38, flags: ctrlOpt), .snap("bottom_left"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 40, flags: ctrlOpt), .snap("bottom_right"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 2, flags: ctrlOpt), .snap("left_third"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 3, flags: ctrlOpt), .snap("center_third"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 5, flags: ctrlOpt), .snap("right_third"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 14, flags: ctrlOpt), .snap("left_two_thirds"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 17, flags: ctrlOpt), .snap("right_two_thirds"))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 123, flags: ctrlOptCmd), .moveMonitor(.previous))
+        XCTAssertEqual(WindowSwitcherEngine.resolveGlobalSnapShortcut(keyCode: 124, flags: ctrlOptCmd), .moveMonitor(.next))
+
+        // 3. 기본 설정 자동 ON & 구 JSON 역호환 검증
+        let legacyJSON = #"{"altTabEnabled":true,"loopRadialEnabled":true,"loopTriggerKey":"option","showGhostPreview":true,"liveThumbnailsEnabled":true,"extendedThirdsRing":false}"#
+        let decoded = try JSONDecoder().decode(WindowSwitcherSettings.self, from: Data(legacyJSON.utf8))
+        XCTAssertTrue(decoded.dragToEdgeEnabled)
+        XCTAssertTrue(decoded.globalShortcutsEnabled)
+        XCTAssertTrue(decoded.unsnapOnDrag)
+
+        // 4. VaultStorage.onDidWriteKV 코어 데몬 IPC 동기화 훅 발사 검증
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("modiv-ipc-hook-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let vault = try VaultStorage(rootURL: tmp)
+        var captured: (String, String)?
+        vault.onDidWriteKV = { pid, key in captured = (pid, key) }
+        try vault.setKV(pluginID: "modiv.window", key: "window_gap_px", value: "12")
+        XCTAssertEqual(captured?.0, "modiv.window")
+        XCTAssertEqual(captured?.1, "window_gap_px")
+    }
+
     func testLoopRadialAngleToSnapPresetMapping() {
         let origin = CGPoint(x: 500, y: 500)
 

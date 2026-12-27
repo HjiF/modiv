@@ -31,13 +31,14 @@ struct ClipboardEntryCard: View {
 
     var body: some View {
         Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: isGrid ? 10 : 7) {
+            VStack(alignment: .leading, spacing: isGrid ? 10 : 6) {
                 headerRow
                 contentPreview
+                if isGrid { Spacer(minLength: 0) }
                 footerRow
             }
             .padding(isGrid ? 13 : 11)
-            .frame(maxWidth: .infinity, minHeight: isGrid ? 148 : 74, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: isGrid ? 158 : 78, maxHeight: isGrid ? 158 : nil, alignment: .topLeading)
             .background(cardBackground, in: M.shape(14))
             .shadow(color: Color.black.opacity(isSelected ? 0.09 : 0.045), radius: isSelected ? 9 : 6, y: 2)
         }
@@ -165,10 +166,11 @@ struct ClipboardEntryCard: View {
                     .frame(width: isGrid ? 96 : 56, height: isGrid ? 64 : 42)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(entry.previewTitle)
+                    Text(entry.previewTitle.replacingOccurrences(of: " x ", with: "×"))
                         .font(M.Fonts.mono(12))
                         .foregroundStyle(M.ink)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                     Text(M.formatBytes(Int64(entry.byteSize)))
                         .font(M.Fonts.metric)
                         .foregroundStyle(M.sub)
@@ -250,17 +252,18 @@ struct ClipboardEntryCard: View {
                 .font(M.Fonts.caption.monospacedDigit())
                 .foregroundStyle(M.quiet)
 
-            if isHovered || isSelected {
-                Button(action: onPrimaryPaste) {
-                    Glyph("doc.on.clipboard", 11)
-                        .foregroundStyle(M.accent)
-                        .frame(width: 22, height: 22)
-                        .background(M.accent.opacity(0.13), in: M.shape(6))
-                }
-                .buttonStyle(.plain)
-                .help(isKo ? "복사 및 붙여넣기" : "Copy & Paste")
+            Button(action: onPrimaryPaste) {
+                Glyph("doc.on.clipboard", 11)
+                    .foregroundStyle(M.accent)
+                    .frame(width: 22, height: 22)
+                    .background(M.accent.opacity(0.13), in: M.shape(6))
             }
+            .buttonStyle(.plain)
+            .opacity((isHovered || isSelected) ? 1 : 0)
+            .allowsHitTesting(isHovered || isSelected)
+            .help(isKo ? "복사 및 붙여넣기" : "Copy & Paste")
         }
+        .frame(height: 22)
     }
 
     private func contrastInk(r: Double, g: Double, b: Double) -> Color {

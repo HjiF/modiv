@@ -63,7 +63,16 @@ public enum LoopTriggerKey: String, Codable, Sendable, CaseIterable, Identifiabl
     }
 }
 
+public enum GlobalWindowShortcutAction: Equatable, Sendable {
+    case snap(String)
+    case restore
+    case moveMonitor(MonitorDirection)
+}
+
 public struct WindowSwitcherSettings: Codable, Sendable, Equatable {
+    public var dragToEdgeEnabled: Bool
+    public var globalShortcutsEnabled: Bool
+    public var unsnapOnDrag: Bool
     public var altTabEnabled: Bool
     public var loopRadialEnabled: Bool
     public var loopTriggerKey: LoopTriggerKey
@@ -71,7 +80,14 @@ public struct WindowSwitcherSettings: Codable, Sendable, Equatable {
     public var liveThumbnailsEnabled: Bool
     public var extendedThirdsRing: Bool
 
+    public var needsAnyEventTap: Bool {
+        dragToEdgeEnabled || globalShortcutsEnabled || altTabEnabled || loopRadialEnabled
+    }
+
     public init(
+        dragToEdgeEnabled: Bool = true,
+        globalShortcutsEnabled: Bool = true,
+        unsnapOnDrag: Bool = true,
         altTabEnabled: Bool = true,
         loopRadialEnabled: Bool = true,
         loopTriggerKey: LoopTriggerKey = .option,
@@ -79,12 +95,34 @@ public struct WindowSwitcherSettings: Codable, Sendable, Equatable {
         liveThumbnailsEnabled: Bool = true,
         extendedThirdsRing: Bool = false
     ) {
+        self.dragToEdgeEnabled = dragToEdgeEnabled
+        self.globalShortcutsEnabled = globalShortcutsEnabled
+        self.unsnapOnDrag = unsnapOnDrag
         self.altTabEnabled = altTabEnabled
         self.loopRadialEnabled = loopRadialEnabled
         self.loopTriggerKey = loopTriggerKey
         self.showGhostPreview = showGhostPreview
         self.liveThumbnailsEnabled = liveThumbnailsEnabled
         self.extendedThirdsRing = extendedThirdsRing
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case dragToEdgeEnabled, globalShortcutsEnabled, unsnapOnDrag
+        case altTabEnabled, loopRadialEnabled, loopTriggerKey, showGhostPreview, liveThumbnailsEnabled, extendedThirdsRing
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = WindowSwitcherSettings()
+        self.dragToEdgeEnabled = try c.decodeIfPresent(Bool.self, forKey: .dragToEdgeEnabled) ?? d.dragToEdgeEnabled
+        self.globalShortcutsEnabled = try c.decodeIfPresent(Bool.self, forKey: .globalShortcutsEnabled) ?? d.globalShortcutsEnabled
+        self.unsnapOnDrag = try c.decodeIfPresent(Bool.self, forKey: .unsnapOnDrag) ?? d.unsnapOnDrag
+        self.altTabEnabled = try c.decodeIfPresent(Bool.self, forKey: .altTabEnabled) ?? d.altTabEnabled
+        self.loopRadialEnabled = try c.decodeIfPresent(Bool.self, forKey: .loopRadialEnabled) ?? d.loopRadialEnabled
+        self.loopTriggerKey = try c.decodeIfPresent(LoopTriggerKey.self, forKey: .loopTriggerKey) ?? d.loopTriggerKey
+        self.showGhostPreview = try c.decodeIfPresent(Bool.self, forKey: .showGhostPreview) ?? d.showGhostPreview
+        self.liveThumbnailsEnabled = try c.decodeIfPresent(Bool.self, forKey: .liveThumbnailsEnabled) ?? d.liveThumbnailsEnabled
+        self.extendedThirdsRing = try c.decodeIfPresent(Bool.self, forKey: .extendedThirdsRing) ?? d.extendedThirdsRing
     }
 }
 
@@ -152,9 +190,21 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
     private var lastLoopPreset: String = "maximize"
     private var cachedThumbnailBytes: UInt64 = 0
 
+    // Drag-to-Edge Snap state (Rectangle-surpassing)
+    private var dragCandidatePID: Int32 = 0
+    private var dragStartFrame: CGRect?
+    private var isDraggingWindow: Bool = false
+    private var didUnsnapDuringDrag: Bool = false
+    private var lastDragProbeTime: TimeInterval = 0
+    private var activeDragEdgePreset: String?
+    private var activeDragDisplayIndex: Int?
+
     public var onAltTabRequested: (@Sendable (_ backward: Bool) -> Void)?
     public var onLoopSessionUpdated: (@Sendable (_ origin: CGPoint, _ cursor: CGPoint, _ resolution: LoopRadialResolution) -> Void)?
     public var onLoopSessionCommitted: (@Sendable (_ preset: String) -> Void)?
+    public var onDragSnapPreviewChanged: (@Sendable (_ displayIndex: Int?, _ preset: String?) -> Void)?
+    public var onDragSnapCommitted: (@Sendable (_ pid: Int32, _ preset: String, _ displayIndex: Int?) -> Void)?
+    public var onGlobalShortcutExecuted: (@Sendable (_ preset: String) -> Void)?
     public var onPersistSettings: (@Sendable (String) -> Void)?
 
     public init() {}
@@ -178,7 +228,7 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         let persist = onPersistSettings
         lock.unlock()
 
-        if copy.altTabEnabled || copy.loopRadialEnabled {
+        if copy.needsAnyEventTap {
             startEventTap()
         } else {
             stopEventTap()
@@ -265,6 +315,81 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         default: preset = "maximize"
         }
         return LoopRadialResolution(preset: preset, angleDegrees: deg, distance: dist, isCenterZone: false)
+    }
+
+    // MARK: - Pure Rectangle-Style Drag-to-Edge & Global Shortcut Resolvers (Testable)
+
+    /// AppKit Y-up 좌표계에서 커서가 모니터 가장자리/코너 스냅 존에 진입했는지 판정한다.
+    public static func resolveDragEdgePreset(
+        cursor: CGPoint,
+        screenFrame: CGRect,
+        visibleFrame: CGRect,
+        edgeMargin: CGFloat = 18,
+        cornerMargin: CGFloat = 56
+    ) -> String? {
+        guard screenFrame.insetBy(dx: -4, dy: -4).contains(cursor) else { return nil }
+        let nearLeft = cursor.x <= visibleFrame.minX + edgeMargin
+        let nearRight = cursor.x >= visibleFrame.maxX - edgeMargin
+        let nearTop = cursor.y >= visibleFrame.maxY - edgeMargin
+        let nearBottom = cursor.y <= visibleFrame.minY + edgeMargin
+
+        let inTopCorner = cursor.y >= visibleFrame.maxY - cornerMargin
+        let inBottomCorner = cursor.y <= visibleFrame.minY + cornerMargin
+        let inLeftCorner = cursor.x <= visibleFrame.minX + cornerMargin
+        let inRightCorner = cursor.x >= visibleFrame.maxX - cornerMargin
+
+        if (nearLeft && inTopCorner) || (nearTop && inLeftCorner) { return "top_left" }
+        if (nearRight && inTopCorner) || (nearTop && inRightCorner) { return "top_right" }
+        if (nearLeft && inBottomCorner) || (nearBottom && inLeftCorner) { return "bottom_left" }
+        if (nearRight && inBottomCorner) || (nearBottom && inRightCorner) { return "bottom_right" }
+        if nearLeft { return "left" }
+        if nearRight { return "right" }
+        if nearTop { return "maximize" }
+        if nearBottom { return "bottom" }
+        return nil
+    }
+
+    /// Rectangle 표준 전역 단축키 (`⌃⌥ + 화살표/↩/C/⌫/U/I/J/K/D/F/G/E/T`, `⌃⌥⌘ + ←/→`) 해석기.
+    public static func resolveGlobalSnapShortcut(
+        keyCode: Int64,
+        flags: CGEventFlags
+    ) -> GlobalWindowShortcutAction? {
+        let hasCtrl = flags.contains(.maskControl)
+        let hasOpt = flags.contains(.maskAlternate)
+        let hasCmd = flags.contains(.maskCommand)
+        let hasShift = flags.contains(.maskShift)
+
+        guard hasCtrl && hasOpt && !hasShift else { return nil }
+
+        // ⌃⌥⌘ + ← / → : 모니터 간 이동
+        if hasCmd {
+            switch keyCode {
+            case 123: return .moveMonitor(.previous)
+            case 124: return .moveMonitor(.next)
+            default: return nil
+            }
+        }
+
+        // ⌃⌥ + 키 : Rectangle 표준 스냅 레이아웃
+        switch keyCode {
+        case 123: return .snap("left")             // ←
+        case 124: return .snap("right")            // →
+        case 126: return .snap("top")              // ↑
+        case 125: return .snap("bottom")           // ↓
+        case 36:  return .snap("maximize")         // ↩
+        case 8:   return .snap("center")           // C
+        case 51:  return .restore                  // ⌫ (Undo / 원래 크기 복원)
+        case 32:  return .snap("top_left")         // U
+        case 34:  return .snap("top_right")        // I
+        case 38:  return .snap("bottom_left")      // J
+        case 40:  return .snap("bottom_right")     // K
+        case 2:   return .snap("left_third")       // D
+        case 3:   return .snap("center_third")     // F
+        case 5:   return .snap("right_third")      // G
+        case 14:  return .snap("left_two_thirds")  // E
+        case 17:  return .snap("right_two_thirds") // T
+        default:  return nil
+        }
     }
 
     // MARK: - AltTab Live Windows + ScreenCaptureKit / AppIcon Fallback
@@ -405,7 +530,7 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         return result
     }
 
-    // MARK: - GlobalEventTapHub Integration (Option+Tab & Loop Trigger)
+    // MARK: - GlobalEventTapHub Integration (Drag-to-Edge, Global Shortcuts, Option+Tab & Loop)
 
     public func startEventTap() {
         lock.lock()
@@ -415,11 +540,18 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         }
         lock.unlock()
 
-        let mask = GlobalEventTapHub.mask(for: [.keyDown, .flagsChanged, .mouseMoved])
+        let mask = GlobalEventTapHub.mask(for: [
+            .keyDown,
+            .flagsChanged,
+            .mouseMoved,
+            .leftMouseDown,
+            .leftMouseDragged,
+            .leftMouseUp
+        ])
         let token = GlobalEventTapHub.shared.register(
             owner: Self.ownerID,
             eventsOfInterest: mask,
-            priority: 60
+            priority: 65
         ) { [weak self] type, event in
             guard let self else { return Unmanaged.passUnretained(event) }
             return self.handleTapEvent(type: type, event: event)
@@ -435,6 +567,12 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         let token = eventTapToken
         eventTapToken = nil
         loopActive = false
+        dragCandidatePID = 0
+        dragStartFrame = nil
+        isDraggingWindow = false
+        didUnsnapDuringDrag = false
+        activeDragEdgePreset = nil
+        activeDragDisplayIndex = nil
         lock.unlock()
         if let token {
             GlobalEventTapHub.shared.unregister(token: token)
@@ -448,6 +586,29 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         let origin = loopOrigin
         lock.unlock()
 
+        // 0. Rectangle 표준 전역 스냅 단축키 (⌃⌥←/→/↑/↓/↩/C/⌫/U/I/J/K/D/F/G/E/T, ⌃⌥⌘←/→)
+        if type == .keyDown && cfg.globalShortcutsEnabled {
+            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+            if let action = Self.resolveGlobalSnapShortcut(keyCode: keyCode, flags: event.flags) {
+                let showGhost = cfg.showGhostPreview
+                let cb = onGlobalShortcutExecuted
+                DispatchQueue.main.async {
+                    guard let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+                    switch action {
+                    case .snap(let preset):
+                        if WindowBroker.shared.snapWindow(pid: frontPID, preset: preset), showGhost {
+                            cb?(preset)
+                        }
+                    case .restore:
+                        _ = WindowBroker.shared.restorePreSnapFrame(pid: frontPID)
+                    case .moveMonitor(let dir):
+                        _ = WindowBroker.shared.moveWindowToMonitor(pid: frontPID, direction: dir)
+                    }
+                }
+                return nil
+            }
+        }
+
         // 1. AltTab: Option+Tab (keyCode 48)
         if type == .keyDown && cfg.altTabEnabled {
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
@@ -460,7 +621,21 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
             }
         }
 
-        // 2. Loop Radial Trigger (Control+Shift or configured modifier + key)
+        // 2. Drag-to-Edge Window Snap (창을 모니터 가장자리로 드래그 시 글래스 프리뷰 + 놓으면 즉시 스냅)
+        if cfg.dragToEdgeEnabled {
+            switch type {
+            case .leftMouseDown:
+                handleDragMouseDown()
+            case .leftMouseDragged:
+                handleDragMouseDragged(event: event, unsnapEnabled: cfg.unsnapOnDrag)
+            case .leftMouseUp:
+                handleDragMouseUp()
+            default:
+                break
+            }
+        }
+
+        // 3. Loop Radial Trigger (Control+Shift or configured modifier + key)
         if type == .flagsChanged && cfg.loopRadialEnabled {
             let flags = event.flags
             let triggered: Bool
@@ -504,6 +679,140 @@ public final class WindowSwitcherEngine: @unchecked Sendable {
         }
 
         return Unmanaged.passUnretained(event)
+    }
+
+    // MARK: - Drag-to-Edge Window Snap Helpers (Zero-Interference Pass-Through)
+
+    private func handleDragMouseDown() {
+        lock.lock()
+        dragCandidatePID = 0
+        dragStartFrame = nil
+        isDraggingWindow = false
+        didUnsnapDuringDrag = false
+        activeDragEdgePreset = nil
+        activeDragDisplayIndex = nil
+        lastDragProbeTime = 0
+        lock.unlock()
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let front = NSWorkspace.shared.frontmostApplication else { return }
+            let pid = front.processIdentifier
+            guard let frame = WindowBroker.shared.readFocusedWindowFrame(pid: pid) else { return }
+            self.lock.lock()
+            self.dragCandidatePID = pid
+            self.dragStartFrame = frame
+            self.lock.unlock()
+        }
+    }
+
+    private func handleDragMouseDragged(event: CGEvent, unsnapEnabled: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        guard now - lastDragProbeTime >= 0.022 else {
+            lock.unlock()
+            return
+        }
+        lastDragProbeTime = now
+        let candPID = dragCandidatePID
+        let startFrame = dragStartFrame
+        let alreadyDragging = isDraggingWindow
+        let alreadyUnsnapped = didUnsnapDuringDrag
+        lock.unlock()
+
+        let cgLoc = event.location
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let pid: Int32
+            let baseFrame: CGRect
+            if candPID > 0, let sf = startFrame {
+                pid = candPID
+                baseFrame = sf
+            } else if let front = NSWorkspace.shared.frontmostApplication,
+                      let f = WindowBroker.shared.readFocusedWindowFrame(pid: front.processIdentifier) {
+                pid = front.processIdentifier
+                baseFrame = f
+                self.lock.lock()
+                self.dragCandidatePID = pid
+                self.dragStartFrame = f
+                self.lock.unlock()
+                return
+            } else {
+                return
+            }
+
+            var dragging = alreadyDragging
+            if !dragging {
+                guard let cur = WindowBroker.shared.readFocusedWindowFrame(pid: pid) else { return }
+                let moved = hypot(cur.origin.x - baseFrame.origin.x, cur.origin.y - baseFrame.origin.y)
+                let sameSize = abs(cur.width - baseFrame.width) < 3 && abs(cur.height - baseFrame.height) < 3
+                guard moved >= 8 && sameSize else { return }
+                dragging = true
+                self.lock.lock()
+                self.isDraggingWindow = true
+                self.lock.unlock()
+            }
+
+            if dragging && unsnapEnabled && !alreadyUnsnapped {
+                self.lock.lock()
+                self.didUnsnapDuringDrag = true
+                self.lock.unlock()
+                _ = WindowBroker.shared.unsnapWindowOnDragIfNeeded(pid: pid, cursorAX: cgLoc)
+            }
+
+            // 현재 커서가 위치한 모니터의 가장자리/코너 스냅 존 실시간 판정
+            let cursorAppKit = NSEvent.mouseLocation
+            let screens = NSScreen.screens
+            var matchedPreset: String?
+            var matchedDisplayIdx: Int?
+            for (idx, screen) in screens.enumerated() {
+                if let preset = Self.resolveDragEdgePreset(
+                    cursor: cursorAppKit,
+                    screenFrame: screen.frame,
+                    visibleFrame: screen.visibleFrame
+                ) {
+                    matchedPreset = preset
+                    matchedDisplayIdx = idx
+                    break
+                }
+            }
+
+            self.lock.lock()
+            let changed = (self.activeDragEdgePreset != matchedPreset) || (self.activeDragDisplayIndex != matchedDisplayIdx)
+            self.activeDragEdgePreset = matchedPreset
+            self.activeDragDisplayIndex = matchedDisplayIdx
+            let cb = self.onDragSnapPreviewChanged
+            self.lock.unlock()
+
+            if changed {
+                cb?(matchedDisplayIdx, matchedPreset)
+            }
+        }
+    }
+
+    private func handleDragMouseUp() {
+        lock.lock()
+        let pid = dragCandidatePID
+        let preset = activeDragEdgePreset
+        let displayIdx = activeDragDisplayIndex
+        let wasDragging = isDraggingWindow
+        dragCandidatePID = 0
+        dragStartFrame = nil
+        isDraggingWindow = false
+        didUnsnapDuringDrag = false
+        activeDragEdgePreset = nil
+        activeDragDisplayIndex = nil
+        let previewCB = onDragSnapPreviewChanged
+        let commitCB = onDragSnapCommitted
+        lock.unlock()
+
+        if wasDragging || preset != nil {
+            DispatchQueue.main.async {
+                previewCB?(nil, nil)
+                if let preset, pid > 0 {
+                    commitCB?(pid, preset, displayIdx)
+                }
+            }
+        }
     }
 
     public func estimatedMemoryBytes() -> UInt64 {

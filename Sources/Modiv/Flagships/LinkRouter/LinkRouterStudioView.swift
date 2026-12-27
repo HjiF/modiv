@@ -175,13 +175,10 @@ struct LinkRouterStudioView: View {
                                     ModivSwitch(isOn: rule.enabled)
                                 }
                                 .buttonStyle(.plain)
-                                Button {
+                                Tool("trash", isKo ? "라우팅 규칙 삭제" : "Delete Rule", side: 24) {
                                     rules.removeAll { $0.id == rule.id }
                                     LinkRouterBroker.shared.setRules(rules)
-                                } label: {
-                                    Glyph("trash", 11).foregroundStyle(M.sub)
                                 }
-                                .buttonStyle(.plain)
                             }
                             .padding(10)
                             .background(M.over, in: M.shape(10))
@@ -209,13 +206,10 @@ struct LinkRouterStudioView: View {
                                     if !item.strippedParams.isEmpty {
                                         StatusPill(label: "-\(item.strippedParams.count)", tone: .ok)
                                     }
-                                    Button {
+                                    Tool("doc.on.clipboard", isKo ? "세탁된 URL 복사" : "Copy Cleaned URL", side: 24) {
                                         ClipboardProBroker.shared.copyPlainString(item.cleanedURL)
                                         appState.showToast(isKo ? "세탁된 URL을 복사했습니다" : "Copied cleaned URL")
-                                    } label: {
-                                        Glyph("doc.on.clipboard", 11).foregroundStyle(M.sub)
                                     }
-                                    .buttonStyle(.plain)
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)

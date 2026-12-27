@@ -30,7 +30,12 @@ public protocol FlagshipStudioModule {
 public final class FlagshipStudioRouter {
     public static let shared = FlagshipStudioRouter()
 
+    /// 상주 코어 엔진(`Modiv --core-daemon`)이 백그라운드 훅(EventTap/HID/IOPMAssertion)을 담당 중인지 여부.
+    /// true일 때 UI 프로세스는 중복 훅을 띄우지 않고 코어 데몬에 설정 변경만 즉시 IPC 동기화한다.
+    public var isCoreDelegatedToDaemon: Bool = false
+
     private var modules: [String: any FlagshipStudioModule] = [:]
+    private var lastKnownActiveIDs: Set<String> = []
 
     public init(registerBuiltIns: Bool = true) {
         if registerBuiltIns {
@@ -121,11 +126,41 @@ public final class FlagshipStudioRouter {
         guard let mod = modules[pluginID] else { return }
         switch event {
         case .activate:
+            lastKnownActiveIDs.insert(pluginID)
+            if isCoreDelegatedToDaemon {
+                CoreDaemonController.shared.scheduleSyncNotification(pluginID: "_all")
+                return
+            }
             mod.activate(host: host)
         case .suspend:
+            lastKnownActiveIDs.remove(pluginID)
             mod.suspend()
+            if isCoreDelegatedToDaemon {
+                CoreDaemonController.shared.scheduleSyncNotification(pluginID: "_all")
+            }
         case .teardown:
+            lastKnownActiveIDs.remove(pluginID)
             mod.teardown()
+            if isCoreDelegatedToDaemon {
+                CoreDaemonController.shared.scheduleSyncNotification(pluginID: "_all")
+            }
+        }
+    }
+
+    /// 코어 데몬이 리더를 인수했을 때 UI 프로세스의 중복 EventTap·HID·타이머를 즉시 정지한다.
+    public func suspendAllForDaemonDelegation() {
+        for (_, mod) in modules {
+            mod.suspend()
+        }
+    }
+
+    /// 코어 데몬 종료 시 UI 프로세스가 모든 활성 모듈을 0ms 끊김 없이 즉시 재활성화한다.
+    public func reactivateAllFromDelegation(host: PluginHost) {
+        for plugin in host.installedPlugins.values where plugin.state == .active {
+            if let mod = modules[plugin.id] {
+                lastKnownActiveIDs.insert(plugin.id)
+                mod.activate(host: host)
+            }
         }
     }
 

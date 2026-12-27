@@ -1,0 +1,508 @@
+import Foundation
+
+/// GitHub 기반 $0 서버리스 공식 저장소·공지·자동 업데이트·피드백 엔드포인트 상수.
+public enum ModivCommunityConfig {
+    public static let githubOwner = "ezBuilder"
+    public static let githubRepo = "modiv"
+    public static let supportEmail = "builder.ez+modiv@gmail.com"
+
+    public static var repoWebURL: URL {
+        URL(string: "https://github.com/\(githubOwner)/\(githubRepo)")!
+    }
+
+    public static var releasesWebURL: URL {
+        URL(string: "https://github.com/\(githubOwner)/\(githubRepo)/releases")!
+    }
+
+    public static var sponsorsWebURL: URL {
+        URL(string: "https://github.com/sponsors/\(githubOwner)")!
+    }
+
+    public static var repoAPIURL: URL {
+        URL(string: "https://api.github.com/repos/\(githubOwner)/\(githubRepo)")!
+    }
+
+    public static var latestReleaseAPIURL: URL {
+        URL(string: "https://api.github.com/repos/\(githubOwner)/\(githubRepo)/releases/latest")!
+    }
+
+    /// 26종 플래그십 모듈별 대체 유료 앱 연간 추정 절감액(USD).
+    public static let moduleAnnualSavingsUSD: [String: Int] = [
+        FlagshipCatalog.clipboardID: 30,
+        FlagshipCatalog.statsID: 22,
+        FlagshipCatalog.cleanerID: 50,
+        FlagshipCatalog.captureID: 61,
+        FlagshipCatalog.shelfID: 48,
+        FlagshipCatalog.displayID: 22,
+        FlagshipCatalog.audioID: 56,
+        FlagshipCatalog.powerID: 19,
+        FlagshipCatalog.windowID: 10,
+        FlagshipCatalog.meetingID: 108,
+        FlagshipCatalog.inputID: 8,
+        FlagshipCatalog.devportsID: 15,
+        FlagshipCatalog.mxMouseID: 30,
+        FlagshipCatalog.autoFolderID: 70,
+        FlagshipCatalog.expanderID: 40,
+        FlagshipCatalog.soulverID: 35,
+        FlagshipCatalog.presenterID: 45,
+        FlagshipCatalog.wellnessID: 26,
+        FlagshipCatalog.timeTrackID: 108,
+        FlagshipCatalog.netGuardID: 96,
+        FlagshipCatalog.linkRouterID: 22,
+        FlagshipCatalog.pdfStudioID: 90,
+        FlagshipCatalog.mediaConvID: 56,
+        FlagshipCatalog.popActionsID: 24,
+        FlagshipCatalog.voiceNoteID: 96,
+        FlagshipCatalog.dialogJumpID: 40
+    ]
+
+    public static func estimatedAnnualSavingsUSD<C: Collection>(for installedIDs: C) -> Int where C.Element == String {
+        Set(installedIDs).reduce(0) { $0 + (moduleAnnualSavingsUSD[$1] ?? 0) }
+    }
+
+    public static var announcementsRawURL: URL {
+        URL(string: "https://raw.githubusercontent.com/\(githubOwner)/\(githubRepo)/main/catalog/announcements.json")!
+    }
+
+    public static var curatedStoreRawURL: URL {
+        URL(string: "https://raw.githubusercontent.com/\(githubOwner)/\(githubRepo)/main/catalog/store.json")!
+    }
+
+    public static var currentAppVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+    }
+
+    public static var currentBuildNumber: String {
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
+    }
+
+    public static var macOSVersionString: String {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+    }
+
+    public static var hardwareArchString: String {
+        #if arch(arm64)
+        return "Apple Silicon (arm64)"
+        #else
+        return "Intel (x86_64)"
+        #endif
+    }
+}
+
+// MARK: - 1. Announcements Feed (Remote JSON + Vault Read-State)
+
+public enum ModivAnnouncementSeverity: String, Codable, Sendable, Equatable {
+    case info
+    case release
+    case warning
+    case event
+}
+
+public struct ModivAnnouncement: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let publishedAt: String
+    public let severity: ModivAnnouncementSeverity
+    public let pinned: Bool
+    public let titleKo: String
+    public let titleEn: String
+    public let bodyKo: String
+    public let bodyEn: String
+    public let actionLabelKo: String?
+    public let actionLabelEn: String?
+    public let actionURL: String?
+    public let minAppVersion: String?
+
+    public func title(isKo: Bool) -> String { isKo ? titleKo : titleEn }
+    public func body(isKo: Bool) -> String { isKo ? bodyKo : bodyEn }
+    public func actionLabel(isKo: Bool) -> String? { isKo ? actionLabelKo : actionLabelEn }
+
+    public init(
+        id: String,
+        publishedAt: String,
+        severity: ModivAnnouncementSeverity = .info,
+        pinned: Bool = false,
+        titleKo: String,
+        titleEn: String,
+        bodyKo: String,
+        bodyEn: String,
+        actionLabelKo: String? = nil,
+        actionLabelEn: String? = nil,
+        actionURL: String? = nil,
+        minAppVersion: String? = nil
+    ) {
+        self.id = id
+        self.publishedAt = publishedAt
+        self.severity = severity
+        self.pinned = pinned
+        self.titleKo = titleKo
+        self.titleEn = titleEn
+        self.bodyKo = bodyKo
+        self.bodyEn = bodyEn
+        self.actionLabelKo = actionLabelKo
+        self.actionLabelEn = actionLabelEn
+        self.actionURL = actionURL
+        self.minAppVersion = minAppVersion
+    }
+}
+
+public struct ModivAnnouncementFeed: Codable, Sendable, Equatable {
+    public let schemaVersion: Int
+    public let updatedAt: String
+    public let items: [ModivAnnouncement]
+
+    public init(schemaVersion: Int = 1, updatedAt: String, items: [ModivAnnouncement]) {
+        self.schemaVersion = schemaVersion
+        self.updatedAt = updatedAt
+        self.items = items
+    }
+}
+
+// MARK: - 2. GitHub Releases Auto-Update Model
+
+public struct ModivAppReleaseInfo: Codable, Sendable, Equatable {
+    public let version: String
+    public let tagName: String
+    public let title: String
+    public let releaseNotes: String
+    public let publishedAt: String
+    public let htmlURL: URL
+    public let downloadURL: URL?
+    public let assetName: String?
+    public let assetSizeBytes: Int64
+    public let sha256URL: URL?
+
+    public init(
+        version: String,
+        tagName: String,
+        title: String,
+        releaseNotes: String,
+        publishedAt: String,
+        htmlURL: URL,
+        downloadURL: URL?,
+        assetName: String?,
+        assetSizeBytes: Int64,
+        sha256URL: URL? = nil
+    ) {
+        self.version = version
+        self.tagName = tagName
+        self.title = title
+        self.releaseNotes = releaseNotes
+        self.publishedAt = publishedAt
+        self.htmlURL = htmlURL
+        self.downloadURL = downloadURL
+        self.assetName = assetName
+        self.assetSizeBytes = assetSizeBytes
+        self.sha256URL = sha256URL
+    }
+}
+
+public enum ModivUpdateCheckState: Sendable, Equatable {
+    case idle
+    case checking
+    case upToDate(current: String)
+    case updateAvailable(ModivAppReleaseInfo)
+    case downloading(progress: Double)
+    case downloaded(localFileURL: URL, sha256Verified: Bool)
+    case failed(String)
+}
+
+// MARK: - 3. Module Feedback & Store Request Router (GitHub Issue Forms)
+
+public enum ModivFeedbackKind: String, CaseIterable, Identifiable, Sendable {
+    case bugReport
+    case featureRequest
+    case newModuleRequest
+
+    public var id: String { rawValue }
+
+    public var templateFile: String {
+        switch self {
+        case .bugReport: return "bug-report.yml"
+        case .featureRequest: return "feature-request.yml"
+        case .newModuleRequest: return "module-request.yml"
+        }
+    }
+
+    public var defaultLabels: String {
+        switch self {
+        case .bugReport: return "bug,triage"
+        case .featureRequest: return "enhancement"
+        case .newModuleRequest: return "new-module-request"
+        }
+    }
+}
+
+public enum ModivFeedbackRouter {
+    /// 앱/모듈 메타데이터와 환경 정보(macOS·칩셋·Modiv 버전·모듈 ID)가 자동 입력된 GitHub Issue Form URL을 생성한다.
+    public static func issueURL(
+        kind: ModivFeedbackKind,
+        moduleID: String? = nil,
+        moduleName: String? = nil,
+        moduleVersion: String? = nil,
+        memoryMB: Double? = nil,
+        prefillTitle: String? = nil
+    ) -> URL {
+        var components = URLComponents(string: "https://github.com/\(ModivCommunityConfig.githubOwner)/\(ModivCommunityConfig.githubRepo)/issues/new")!
+        var items: [URLQueryItem] = [
+            URLQueryItem(name: "template", value: kind.templateFile),
+            URLQueryItem(name: "labels", value: kind.defaultLabels)
+        ]
+
+        if let title = prefillTitle, !title.isEmpty {
+            items.append(URLQueryItem(name: "title", value: title))
+        } else if let moduleName, !moduleName.isEmpty {
+            let prefix = (kind == .bugReport) ? "[Bug] \(moduleName): " : "[Feature] \(moduleName): "
+            items.append(URLQueryItem(name: "title", value: prefix))
+        }
+
+        if let moduleID, !moduleID.isEmpty {
+            let modText = [moduleName, "(\(moduleID))", moduleVersion.map { "v\($0)" }]
+                .compactMap { $0 }
+                .joined(separator: " ")
+            items.append(URLQueryItem(name: "module", value: modText))
+        }
+
+        let envLine: String = {
+            var parts = [
+                "Modiv v\(ModivCommunityConfig.currentAppVersion) (\(ModivCommunityConfig.currentBuildNumber))",
+                ModivCommunityConfig.macOSVersionString,
+                ModivCommunityConfig.hardwareArchString
+            ]
+            if let mb = memoryMB, mb > 0 {
+                parts.append(String(format: "Module RAM %.1f MB", mb))
+            }
+            return parts.joined(separator: " · ")
+        }()
+        items.append(URLQueryItem(name: "environment", value: envLine))
+
+        components.queryItems = items
+        return components.url ?? ModivCommunityConfig.repoWebURL
+    }
+
+    public static func supportMailURL(subject: String) -> URL {
+        var c = URLComponents()
+        c.scheme = "mailto"
+        c.path = ModivCommunityConfig.supportEmail
+        c.queryItems = [URLQueryItem(name: "subject", value: "[Modiv] \(subject)")]
+        return c.url ?? URL(string: "mailto:\(ModivCommunityConfig.supportEmail)")!
+    }
+}
+
+// MARK: - 4. SemVer Comparison & GitHub Releases + Announcements Client
+
+public final class ModivCommunityClient: @unchecked Sendable {
+    public static let shared = ModivCommunityClient()
+
+    private let session: URLSession
+
+    public init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = 10
+            cfg.timeoutIntervalForResource = 60
+            cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+            self.session = URLSession(configuration: cfg)
+        }
+    }
+
+    /// SemVer 비교 (`lhs > rhs`이면 true). `v1.2.0` 같은 접두사 및 프리릴리스 접미사를 안전 처리한다.
+    public static func isNewerVersion(_ candidate: String, than current: String) -> Bool {
+        let parse: (String) -> [Int] = { raw in
+            let cleaned = raw
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
+                .split(separator: "-").first.map(String.init) ?? raw
+            return cleaned.split(separator: ".").map { Int($0) ?? 0 }
+        }
+        let a = parse(candidate)
+        let b = parse(current)
+        let n = max(a.count, b.count)
+        for i in 0..<n {
+            let av = i < a.count ? a[i] : 0
+            let bv = i < b.count ? b[i] : 0
+            if av != bv { return av > bv }
+        }
+        return false
+    }
+
+    /// DEV-STANDARD 지터 준수: 기기별 고정 0~600초 지터를 계산해 다수 클라이언트 동시 기상 스파이크를 방지한다.
+    public static func deterministicCheckJitterSeconds(seed: String) -> TimeInterval {
+        var hash: UInt64 = 14695981039346656037
+        for byte in seed.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return TimeInterval(hash % 600)
+    }
+
+    /// GitHub Releases JSON 응답 파싱 (순수 함수 — 단위 테스트 가능).
+    public static func parseGitHubReleaseJSON(_ data: Data) -> ModivAppReleaseInfo? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tagName = obj["tag_name"] as? String,
+              let htmlStr = obj["html_url"] as? String,
+              let htmlURL = URL(string: htmlStr) else {
+            return nil
+        }
+        let version = tagName.replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
+        let title = (obj["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Modiv \(tagName)"
+        let notes = (obj["body"] as? String) ?? ""
+        let publishedAt = (obj["published_at"] as? String) ?? ""
+
+        var downloadURL: URL?
+        var assetName: String?
+        var assetSize: Int64 = 0
+        var sha256URL: URL?
+
+        if let assets = obj["assets"] as? [[String: Any]] {
+            // 1순위: .dmg, 2순위: .zip
+            let preferred = assets.first(where: { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".dmg") })
+                ?? assets.first(where: { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".zip") })
+            if let asset = preferred,
+               let urlStr = asset["browser_download_url"] as? String,
+               let url = URL(string: urlStr) {
+                downloadURL = url
+                assetName = asset["name"] as? String
+                assetSize = (asset["size"] as? NSNumber)?.int64Value ?? 0
+            }
+            if let shaAsset = assets.first(where: {
+                let lower = (($0["name"] as? String) ?? "").lowercased()
+                return lower.hasSuffix(".sha256") || lower.contains("checksums")
+            }),
+               let shaStr = shaAsset["browser_download_url"] as? String {
+                sha256URL = URL(string: shaStr)
+            }
+        }
+
+        return ModivAppReleaseInfo(
+            version: version,
+            tagName: tagName,
+            title: title,
+            releaseNotes: notes,
+            publishedAt: publishedAt,
+            htmlURL: htmlURL,
+            downloadURL: downloadURL,
+            assetName: assetName,
+            assetSizeBytes: assetSize,
+            sha256URL: sha256URL
+        )
+    }
+
+    public static func defaultOfflineAnnouncements() -> [ModivAnnouncement] {
+        [
+            ModivAnnouncement(
+                id: "modiv-v1-opensource-launch",
+                publishedAt: "2026-12-27",
+                severity: .release,
+                pinned: false,
+                titleKo: "Modiv 오픈소스 공식 스토어 출범 (26종 네이티브 플래그십)",
+                titleEn: "Modiv Open-Source Official Store Launch (26 Native Flagships)",
+                bodyKo: "MX 마우스 프로, 디스플레이 DDC Pro(실측 동기화·공장 초기화·HDR), 창 스냅·코어 엔진 분리 등 26종 네이티브 모듈을 무료 오픈소스로 제공합니다. 필요한 새 모듈이나 버그는 앱 안에서 원클릭으로 신청·신고할 수 있습니다.",
+                bodyEn: "26 native flagship studios including MX Mouse Pro, Display DDC Pro, Window Snap, and Core Engine separation are now open-source and free. Report bugs or request new official store modules in one click.",
+                actionLabelKo: "신규 모듈 신청",
+                actionLabelEn: "Request a Module",
+                actionURL: ModivFeedbackRouter.issueURL(kind: .newModuleRequest).absoluteString
+            )
+        ]
+    }
+
+    public func fetchAnnouncements(from url: URL = ModivCommunityConfig.announcementsRawURL) async -> [ModivAnnouncement] {
+        var req = URLRequest(url: url)
+        req.setValue("Modiv/\(ModivCommunityConfig.currentAppVersion)", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                return Self.defaultOfflineAnnouncements()
+            }
+            let feed = try JSONDecoder().decode(ModivAnnouncementFeed.self, from: data)
+            return feed.items.isEmpty ? Self.defaultOfflineAnnouncements() : feed.items
+        } catch {
+            return Self.defaultOfflineAnnouncements()
+        }
+    }
+
+    /// GitHub 저장소 API JSON에서 stargazers_count를 파싱한다 (순수 함수).
+    public static func parseStarCountJSON(_ data: Data) -> Int? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let count = obj["stargazers_count"] as? Int,
+              count >= 0 else {
+            return nil
+        }
+        return count
+    }
+
+    public func fetchGitHubStarCount(from url: URL = ModivCommunityConfig.repoAPIURL) async -> Int? {
+        var req = URLRequest(url: url)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("Modiv/\(ModivCommunityConfig.currentAppVersion)", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                return nil
+            }
+            return Self.parseStarCountJSON(data)
+        } catch {
+            return nil
+        }
+    }
+
+    public func checkLatestAppRelease(from url: URL = ModivCommunityConfig.latestReleaseAPIURL) async -> Result<ModivAppReleaseInfo?, Error> {
+        var req = URLRequest(url: url)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("Modiv/\(ModivCommunityConfig.currentAppVersion)", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, resp) = try await session.data(for: req)
+            if let http = resp as? HTTPURLResponse, http.statusCode == 404 {
+                return .success(nil)
+            }
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                return .failure(NSError(domain: "ModivUpdater", code: code, userInfo: [NSLocalizedDescriptionKey: "GitHub Releases HTTP \(code)"]))
+            }
+            return .success(Self.parseGitHubReleaseJSON(data))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// 릴리스 에셋(.dmg/.zip)을 임시 경로로 내려받고, .sha256 파일이 있으면 무결성까지 검증한다.
+    public func downloadReleaseAsset(_ release: ModivAppReleaseInfo) async throws -> (localURL: URL, sha256Verified: Bool) {
+        guard let downloadURL = release.downloadURL else {
+            throw NSError(domain: "ModivUpdater", code: 404, userInfo: [NSLocalizedDescriptionKey: "Downloadable DMG/ZIP asset not attached to release."])
+        }
+        var req = URLRequest(url: downloadURL)
+        req.setValue("Modiv/\(ModivCommunityConfig.currentAppVersion)", forHTTPHeaderField: "User-Agent")
+        let (tmpURL, resp) = try await session.download(for: req)
+        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw NSError(domain: "ModivUpdater", code: 502, userInfo: [NSLocalizedDescriptionKey: "Failed downloading update package."])
+        }
+
+        let fm = FileManager.default
+        let destDir = fm.temporaryDirectory.appendingPathComponent("ModivUpdate-\(release.version)", isDirectory: true)
+        try? fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+        let filename = release.assetName ?? "Modiv-\(release.version).dmg"
+        let destURL = destDir.appendingPathComponent(filename)
+        try? fm.removeItem(at: destURL)
+        try fm.moveItem(at: tmpURL, to: destURL)
+
+        var verified = false
+        if let shaURL = release.sha256URL,
+           let (shaData, shaResp) = try? await session.data(from: shaURL),
+           let shaHTTP = shaResp as? HTTPURLResponse,
+           (200...299).contains(shaHTTP.statusCode),
+           let shaText = String(data: shaData, encoding: .utf8) {
+            let fileData = try Data(contentsOf: destURL)
+            let actualHash = MarketplaceClient.sha256Hex(of: fileData).lowercased()
+            if shaText.lowercased().contains(actualHash) {
+                verified = true
+            } else {
+                try? fm.removeItem(at: destURL)
+                throw NSError(domain: "ModivUpdater", code: 422, userInfo: [NSLocalizedDescriptionKey: "SHA-256 integrity mismatch for update package."])
+            }
+        }
+
+        return (destURL, verified)
+    }
+}

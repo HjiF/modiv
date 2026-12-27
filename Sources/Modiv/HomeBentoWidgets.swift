@@ -38,6 +38,7 @@ struct HomeBentoWidgetContent: View {
     let item: DashboardWidgetItem
     let spanCols: Int
     let spanRows: Int
+    let tileHeight: CGFloat
     let live: HomeLiveSnapshot
     @ObservedObject var host: PluginHost
     @ObservedObject var appState: ModivAppState
@@ -182,7 +183,7 @@ struct HomeBentoWidgetContent: View {
                                     .tracking(-0.8)
                             }
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(isKo ? "메모리" : "Memory").font(M.Fonts.caption).foregroundStyle(M.sub)
+                                Text(appState.t("home.memory")).font(M.Fonts.caption).foregroundStyle(M.sub)
                                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                                     Text(String(format: "%.1f GB", live.memUsedGB))
                                         .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
@@ -220,13 +221,14 @@ struct HomeBentoWidgetContent: View {
                     .padding(16)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight, alignment: .topLeading)
+            .clipShape(M.shape(18))
             .background(
                 M.shape(18)
                     .fill(stageGradient)
                     .shadow(color: Color.black.opacity(scheme == .dark ? 0.16 : 0.055), radius: 10, y: 3)
             )
-            .contentShape(Rectangle())
+            .contentShape(M.shape(18))
         }
         .buttonStyle(.plain)
     }
@@ -274,8 +276,8 @@ struct HomeBentoWidgetContent: View {
         let statusText = live.wattageW > 0.1
             ? String(format: "%.1f W", live.wattageW)
             : (live.hasBattery
-                ? (live.batteryCharging ? (isKo ? "충전 중" : "Charging") : (isKo ? "배터리 사용" : "On Battery"))
-                : (isKo ? "AC 직결" : "AC Direct"))
+                ? (live.batteryCharging ? appState.t("home.charging") : appState.t("home.on_battery"))
+                : appState.t("home.ac_direct"))
 
         return Button { onOpenStudio("modiv.power") } label: {
             Group {
@@ -301,7 +303,7 @@ struct HomeBentoWidgetContent: View {
                                 .foregroundStyle(M.ink)
                         }
                         VStack(alignment: .leading, spacing: spanRows >= 2 ? 6 : 3) {
-                            Text(isKo ? "전력 · 배터리" : "Power")
+                            Text(appState.t("home.power"))
                                 .font(M.Fonts.caption)
                                 .foregroundStyle(M.sub)
                             Text(statusText)
@@ -309,8 +311,8 @@ struct HomeBentoWidgetContent: View {
                                 .foregroundStyle(M.ink)
                                 .lineLimit(1)
                             Text(live.keepAwake
-                                 ? (isKo ? "잠자기 방지 켜짐" : "Keep Awake Active")
-                                 : (live.hasBattery ? (live.batteryCharging ? (isKo ? "전원 연결됨" : "Plugged in") : (isKo ? "정상 방전" : "Normal")) : (isKo ? "전원 안정" : "Stable")))
+                                 ? appState.t("home.keep_awake_on")
+                                 : (live.hasBattery ? (live.batteryCharging ? appState.t("home.charging") : appState.t("home.on_battery")) : appState.t("home.ac_direct")))
                                 .font(M.Fonts.caption)
                                 .foregroundStyle(live.keepAwake ? M.accent : M.sub)
                                 .lineLimit(1)
@@ -321,8 +323,10 @@ struct HomeBentoWidgetContent: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight)
+            .clipShape(M.shape(18))
             .elevatedCard(18)
-            .contentShape(Rectangle())
+            .contentShape(M.shape(18))
         }
         .buttonStyle(.plain)
     }
@@ -341,41 +345,64 @@ struct HomeBentoWidgetContent: View {
                 host.togglePurePaste()
             }
             controlTile(
-                icon: appState.resolvedColorScheme == .dark ? "moon.fill" : "sun.max.fill",
-                title: isKo ? "다크 모드" : "Dark Mode",
-                isOn: appState.resolvedColorScheme == .dark,
-                iconOnly: iconOnly
+                icon: appState.systemDarkMode ? "moon.fill" : "sun.max.fill",
+                title: appState.t("home.dark_mode"),
+                isOn: appState.systemDarkMode,
+                iconOnly: iconOnly,
+                isLoading: appState.isTogglingDarkMode
             ) {
-                let targetDark = (appState.resolvedColorScheme != .dark)
-                _ = NativeBrokerHub.shared.system.toggle(key: "dark_mode", value: targetDark)
-                appState.appearanceMode = targetDark ? .dark : .light
+                appState.toggleSystemDarkMode()
             }
-            controlTile(icon: "cup.and.saucer.fill", title: isKo ? "잠자기 방지" : "Keep Awake", isOn: live.keepAwake, iconOnly: iconOnly) {
+            controlTile(icon: "cup.and.saucer.fill", title: appState.t("home.keep_awake"), isOn: live.keepAwake, iconOnly: iconOnly) {
                 onToggleKeepAwake()
             }
-            controlTile(icon: "eye.slash.fill", title: isKo ? "바탕화면" : "Desktop", isOn: live.desktopHidden, iconOnly: iconOnly) {
+            controlTile(icon: "eye.slash.fill", title: appState.t("home.desktop"), isOn: live.desktopHidden, iconOnly: iconOnly) {
                 onToggleHideDesktop()
             }
         }
         .padding(10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight)
+        .clipShape(M.shape(18))
         .elevatedCard(18)
     }
 
-    private func controlTile(icon: String, title: String, isOn: Bool, iconOnly: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func controlTile(
+        icon: String,
+        title: String,
+        isOn: Bool,
+        iconOnly: Bool,
+        isLoading: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isStrip = spanCols >= 3 && spanRows == 1
+        let tileH: CGFloat = iconOnly ? 47 : (spanRows >= 2 ? 108 : (isStrip ? 56 : 47))
+        return Button(action: action) {
             Group {
                 if iconOnly {
-                    Glyph(icon, 14)
-                        .foregroundStyle(isOn ? .white : M.ink)
-                        .frame(maxWidth: .infinity, minHeight: 40)
+                    Group {
+                        if isLoading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Glyph(icon, 14)
+                                .foregroundStyle(isOn ? .white : M.ink)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: tileH, maxHeight: tileH)
                 } else {
                     HStack(spacing: 7) {
-                        Glyph(icon, 13)
-                            .foregroundStyle(isOn ? .white : M.ink)
-                            .frame(width: 26, height: 26)
-                            .background(isOn ? Color.white.opacity(0.20) : M.over, in: Circle())
-                        Text(title)
+                        Group {
+                            if isLoading {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .scaleEffect(0.72)
+                            } else {
+                                Glyph(icon, 13)
+                                    .foregroundStyle(isOn ? .white : M.ink)
+                            }
+                        }
+                        .frame(width: 26, height: 26)
+                        .background(isOn ? Color.white.opacity(0.20) : M.over, in: Circle())
+                        Text(isLoading ? appState.t("home.applying") : title)
                             .font(M.Fonts.label)
                             .fontWeight(.semibold)
                             .foregroundStyle(isOn ? .white : M.ink)
@@ -384,13 +411,15 @@ struct HomeBentoWidgetContent: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 9)
-                    .frame(maxWidth: .infinity, minHeight: spanRows >= 2 ? 96 : 42, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: tileH, maxHeight: tileH, alignment: .leading)
                 }
             }
             .background(isOn ? M.primaryFill : M.over, in: M.shape(12))
+            .opacity(isLoading ? 0.78 : 1.0)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(isLoading)
         .help(title)
     }
 
@@ -399,12 +428,12 @@ struct HomeBentoWidgetContent: View {
     private var clipboardWidget: some View {
         let maxRows = spanRows >= 2 ? 5 : (spanCols >= 2 ? 2 : 1)
         return VStack(alignment: .leading, spacing: 8) {
-            widgetHeader(icon: "doc.on.clipboard", tint: M.accent, title: isKo ? "클립보드" : "Clipboard") {
+            widgetHeader(icon: "doc.on.clipboard", tint: M.accent, title: appState.t("home.clipboard")) {
                 onOpenStudio("modiv.clipboard")
             }
 
             if live.recentClips.isEmpty {
-                Text(isKo ? "⌘C 복사 시 표시" : "Copy with ⌘C")
+                Text(appState.t("home.copy_hint"))
                     .font(M.Fonts.caption)
                     .foregroundStyle(M.sub)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -439,15 +468,16 @@ struct HomeBentoWidgetContent: View {
                             .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 8)
-                        .frame(height: 31)
+                        .frame(height: 30)
                         .background(M.over.opacity(0.6), in: M.shape(9))
                     }
                 }
                 Spacer(minLength: 0)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(13)
+        .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight, alignment: .topLeading)
+        .clipShape(M.shape(18))
         .elevatedCard(18)
     }
 
@@ -462,24 +492,32 @@ struct HomeBentoWidgetContent: View {
         return Button { onOpenStudio("modiv.cleaner") } label: {
             Group {
                 if spanCols == 1 {
-                    VStack(spacing: 5) {
-                        HStack(spacing: 5) {
-                            Glyph("internaldrive", 11.5).foregroundStyle(tone)
-                            Text(isKo ? "저장 공간" : "Storage")
-                                .font(M.Fonts.caption)
-                                .foregroundStyle(M.sub)
-                            Spacer()
+                    VStack(spacing: 4) {
+                        HStack(spacing: 6) {
+                            Glyph("internaldrive", 12).foregroundStyle(tone)
+                            Text(appState.t("home.storage"))
+                                .font(M.Fonts.label)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(M.ink)
+                                .lineLimit(1)
+                            Spacer(minLength: 2)
+                            Glyph("arrow.up.right", 10).foregroundStyle(M.quiet)
                         }
-                        radialRing(percent: usedPct, color: tone, side: 56, lineW: 6.5) {
+                        .frame(height: 18)
+
+                        Spacer(minLength: 0)
+                        radialRing(percent: usedPct, color: tone, side: 50, lineW: 6) {
                             Text(String(format: "%.0f%%", usedPct))
-                                .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+                                .font(.system(size: 12.5, weight: .bold, design: .rounded).monospacedDigit())
                                 .foregroundStyle(M.ink)
                         }
-                        Text(String(format: isKo ? "여유 %.0f GB" : "%.0f GB Free", live.diskFreeGB))
+                        Spacer(minLength: 0)
+                        Text(L10n.tf("home.free_gb", lang: appState.lang, live.diskFreeGB))
                             .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(M.sub)
+                            .lineLimit(1)
                     }
-                    .padding(12)
+                    .padding(13)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     HStack(spacing: 16) {
@@ -505,8 +543,10 @@ struct HomeBentoWidgetContent: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight)
+            .clipShape(M.shape(18))
             .elevatedCard(18)
-            .contentShape(Rectangle())
+            .contentShape(M.shape(18))
         }
         .buttonStyle(.plain)
     }
@@ -515,18 +555,18 @@ struct HomeBentoWidgetContent: View {
 
     private var livePortsWidget: some View {
         let maxRows = spanRows >= 2 ? 5 : 2
-        return VStack(alignment: .leading, spacing: 7) {
+        return VStack(alignment: .leading, spacing: 8) {
             widgetHeader(
                 icon: "network",
                 tint: FlagshipPalette.indigo,
-                title: isKo ? "로컬 포트" : "Ports",
+                title: appState.t("home.local_ports"),
                 badge: live.totalPortCount > 0 ? "\(live.totalPortCount)" : nil
             ) {
                 onOpenStudio("modiv.devports")
             }
 
             if live.topPorts.isEmpty {
-                Text(isKo ? "활성 포트 없음" : "No active ports")
+                Text(appState.t("home.no_ports"))
                     .font(M.Fonts.caption)
                     .foregroundStyle(M.sub)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -560,16 +600,17 @@ struct HomeBentoWidgetContent: View {
                                 .buttonStyle(.plain)
                             }
                         }
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 8)
                         .frame(height: 30)
-                        .background(M.over.opacity(0.6), in: M.shape(8))
+                        .background(M.over.opacity(0.6), in: M.shape(9))
                     }
                 }
                 Spacer(minLength: 0)
             }
         }
         .padding(13)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight, alignment: .topLeading)
+        .clipShape(M.shape(18))
         .elevatedCard(18)
     }
 
@@ -580,6 +621,7 @@ struct HomeBentoWidgetContent: View {
             widgetHeader(icon: "speaker.wave.2.fill", tint: FlagshipPalette.amber, title: live.audioOutputName) {
                 onOpenStudio("modiv.audio")
             }
+            Spacer(minLength: 0)
             HStack(spacing: 10) {
                 Button {
                     onAudioChange(live.audioVolume, !live.audioMuted)
@@ -602,15 +644,16 @@ struct HomeBentoWidgetContent: View {
                     .tint(M.accent)
                 }
 
-                Text(live.audioMuted ? (isKo ? "음소거" : "Mute") : "\(Int((live.audioVolume * 100).rounded()))%")
+                Text(live.audioMuted ? appState.t("home.mute") : "\(Int((live.audioVolume * 100).rounded()))%")
                     .font(M.Fonts.metric)
                     .foregroundStyle(M.ink)
                     .frame(minWidth: 34, alignment: .trailing)
             }
             Spacer(minLength: 0)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(13)
+        .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight, alignment: .topLeading)
+        .clipShape(M.shape(18))
         .elevatedCard(18)
     }
 
@@ -623,11 +666,11 @@ struct HomeBentoWidgetContent: View {
             ("center", "rectangle.center.inset.filled", isKo ? "중앙" : "Center"),
             ("maximize", "arrow.up.left.and.arrow.down.right", isKo ? "최대" : "Max")
         ]
-        return VStack(alignment: .leading, spacing: 7) {
+        return VStack(alignment: .leading, spacing: 8) {
             widgetHeader(
                 icon: "macwindow.on.rectangle",
                 tint: FlagshipPalette.cyan,
-                title: isKo ? "윈도우 스냅" : "Snap",
+                title: appState.t("home.window_snap"),
                 badge: live.openWindowCount > 0 ? "\(live.openWindowCount)" : nil
             ) {
                 onOpenStudio("modiv.window")
@@ -641,7 +684,7 @@ struct HomeBentoWidgetContent: View {
                                 Text(label).font(.system(size: 10, weight: .medium)).foregroundStyle(M.sub)
                             }
                         }
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: spanRows >= 2 ? 120 : 62, maxHeight: spanRows >= 2 ? 120 : 62)
                         .background(M.over, in: M.shape(10))
                     }
                     .buttonStyle(.plain)
@@ -651,7 +694,8 @@ struct HomeBentoWidgetContent: View {
             Spacer(minLength: 0)
         }
         .padding(13)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight, alignment: .topLeading)
+        .clipShape(M.shape(18))
         .elevatedCard(18)
     }
 
@@ -660,7 +704,7 @@ struct HomeBentoWidgetContent: View {
     private var meetingFocusWidget: some View {
         Button { onOpenStudio("modiv.meeting") } label: {
             VStack(alignment: .leading, spacing: 6) {
-                widgetHeader(icon: "timer", tint: FlagshipPalette.indigo, title: isKo ? "미팅 · 집중" : "Focus") {
+                widgetHeader(icon: "timer", tint: FlagshipPalette.indigo, title: appState.t("home.focus")) {
                     onOpenStudio("modiv.meeting")
                 }
                 Spacer(minLength: 0)
@@ -678,16 +722,17 @@ struct HomeBentoWidgetContent: View {
                     Text("25:00")
                         .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(M.ink)
-                    Text(isKo ? "딥워크 · 사운드스케이프" : "Deep Work · Soundscape")
+                    Text(appState.t("home.deep_work"))
                         .font(M.Fonts.caption)
                         .foregroundStyle(M.sub)
                         .lineLimit(1)
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(13)
+            .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight, alignment: .topLeading)
+            .clipShape(M.shape(18))
             .elevatedCard(18)
-            .contentShape(Rectangle())
+            .contentShape(M.shape(18))
         }
         .buttonStyle(.plain)
     }
@@ -710,7 +755,7 @@ struct HomeBentoWidgetContent: View {
                 }
             }
 
-            Text(isKo ? "플래그십 \(installedCount)/\(FlagshipCatalog.all.count)" : "Flagships \(installedCount)/\(FlagshipCatalog.all.count)")
+            Text(L10n.tf("home.flagships_count", lang: appState.lang, installedCount, FlagshipCatalog.all.count))
                 .font(M.Fonts.label)
                 .fontWeight(.semibold)
                 .foregroundStyle(M.ink)
@@ -725,7 +770,7 @@ struct HomeBentoWidgetContent: View {
             } label: { hovered, pressed in
                 HStack(spacing: 6) {
                     Glyph(store.isEditing ? "checkmark" : "square.grid.2x2", 12.5)
-                    Text(store.isEditing ? (isKo ? "편집 완료" : "Done") : (isKo ? "레이아웃 편집" : "Customize"))
+                    Text(store.isEditing ? appState.t("home.edit_done") : appState.t("home.edit_layout"))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .font(M.Fonts.label)
@@ -746,11 +791,11 @@ struct HomeBentoWidgetContent: View {
             .trackBentoButtonFrame("bento.dock.editToggle", in: store)
 
             if spanCols >= 3 {
-                Action("bag.fill", isKo ? "스토어" : "Store", kind: .soft) {
+                Action("bag.fill", appState.t("tab.marketplace"), kind: .soft) {
                     appState.selectedTab = .marketplace
                 }
-                Action("sparkles", "AI", kind: .soft) {
-                    appState.selectedTab = .aiStudio
+                Action("megaphone.fill", appState.t("home.updates_feedback"), kind: .soft) {
+                    appState.showCommunityCenter = true
                 }
             }
 
@@ -766,7 +811,8 @@ struct HomeBentoWidgetContent: View {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: tileHeight)
+        .clipShape(M.shape(16))
         .elevatedCard(16)
     }
 
@@ -792,6 +838,7 @@ struct HomeBentoWidgetContent: View {
                 Spacer(minLength: 2)
                 Glyph("arrow.up.right", 10).foregroundStyle(M.quiet)
             }
+            .frame(height: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

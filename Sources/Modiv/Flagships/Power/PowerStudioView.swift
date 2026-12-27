@@ -143,7 +143,15 @@ final class PowerViewModel: ObservableObject {
     }
 
     func setKeepAwake(enabled: Bool, minutes: Int = 0) {
-        _ = broker.setKeepAwake(enabled: enabled, durationMinutes: minutes, allowDisplaySleep: allowDisplaySleepOnly)
+        _ = broker.setKeepAwake(enabled: enabled, durationMinutes: minutes, allowDisplaySleep: allowDisplaySleepOnly, persist: true)
+        persistKV("keep_awake_enabled", enabled ? "true" : "false")
+        persistKV("keep_awake_allow_display_sleep", allowDisplaySleepOnly ? "true" : "false")
+        if enabled && minutes > 0 {
+            let untilEpoch = Int(Date().addingTimeInterval(TimeInterval(minutes * 60)).timeIntervalSince1970)
+            persistKV("keep_awake_until_epoch", "\(untilEpoch)")
+        } else {
+            persistKV("keep_awake_until_epoch", "0")
+        }
         refreshSnapshotAsync()
     }
 
@@ -239,6 +247,34 @@ final class PowerViewModel: ObservableObject {
             let paths = rawPaths.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
             selectedDriveVolumes = Set(paths)
             broker.configureDriveAlive(enabled: driveAliveEnabled, volumePaths: paths)
+        }
+
+        // 수동 잠자기 방지(무제한 또는 잔여 타이머) 영속 상태 자동 복원 (_host + modiv.power 양쪽 호환)
+        let rawDisp = (try? host.vault.getKV(pluginID: Self.pluginID, key: "keep_awake_allow_display_sleep"))
+            ?? (try? host.vault.getKV(pluginID: "_host", key: "keep_awake_allow_display_sleep"))
+        if let rawDisp {
+            allowDisplaySleepOnly = (rawDisp == "true")
+        }
+        let rawKA = (try? host.vault.getKV(pluginID: Self.pluginID, key: "keep_awake_enabled"))
+            ?? (try? host.vault.getKV(pluginID: "_host", key: "keep_awake_enabled"))
+        if rawKA == "true" {
+            let epochStr = (try? host.vault.getKV(pluginID: Self.pluginID, key: "keep_awake_until_epoch"))
+                ?? (try? host.vault.getKV(pluginID: "_host", key: "keep_awake_until_epoch"))
+            let untilEpoch = epochStr.flatMap(Int.init) ?? 0
+            if untilEpoch == 0 {
+                _ = broker.setKeepAwake(enabled: true, durationMinutes: 0, allowDisplaySleep: allowDisplaySleepOnly, persist: false)
+            } else {
+                let remainingSec = Double(untilEpoch) - Date().timeIntervalSince1970
+                if remainingSec > 30 {
+                    let remMin = max(1, Int(ceil(remainingSec / 60.0)))
+                    _ = broker.setKeepAwake(enabled: true, durationMinutes: remMin, allowDisplaySleep: allowDisplaySleepOnly, persist: false)
+                } else {
+                    try? host.vault.setKV(pluginID: Self.pluginID, key: "keep_awake_enabled", value: "false")
+                    try? host.vault.setKV(pluginID: "_host", key: "keep_awake_enabled", value: "false")
+                    try? host.vault.setKV(pluginID: Self.pluginID, key: "keep_awake_until_epoch", value: "0")
+                    try? host.vault.setKV(pluginID: "_host", key: "keep_awake_until_epoch", value: "0")
+                }
+            }
         }
     }
 
@@ -396,7 +432,7 @@ struct PowerStudioView: View {
     private var powerFlowAndGuardTab: some View {
         let snap = viewModel.snapshot
         let guardEval = snap.chargeGuard
-        let twoCols = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12), count: compact ? 1 : 2)
+        let twoCols = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: compact ? 1 : 2)
         let kpiCols = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10), count: compact ? 2 : 4)
 
         return VStack(alignment: .leading, spacing: 14) {

@@ -3,7 +3,7 @@ import ModivBrokers
 import ModivCore
 import SwiftUI
 
-// MARK: - Photorealistic 3D MX Master 3 Asset Loader (Cached, Zero-Leak)
+// MARK: - Photorealistic 1536px Anti-Aliased MX Master 3S Asset Loader (Zero-Fringe, Cached)
 
 @MainActor
 enum MXProductArtwork {
@@ -17,8 +17,7 @@ enum MXProductArtwork {
             Bundle.main.resourceURL?.appendingPathComponent("BundledPlugins/mx_master_3_hero.png"),
             Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/BundledPlugins/mx_master_3_hero.png"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent("Resources/BundledPlugins/mx_master_3_hero.png"),
-            URL(fileURLWithPath: "/Users/ezbuilder/workspace/vera-tools/Resources/BundledPlugins/mx_master_3_hero.png")
+                .appendingPathComponent("Resources/BundledPlugins/mx_master_3_hero.png")
         ]
         for url in candidates.compactMap({ $0 }) where FileManager.default.fileExists(atPath: url.path) {
             if let img = NSImage(contentsOf: url) {
@@ -27,6 +26,78 @@ enum MXProductArtwork {
             }
         }
         return nil
+    }
+}
+
+// MARK: - 100% Vector MX Master 3S Silhouette (Fallback)
+
+struct MXVectorSilhouetteGlyph: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width
+            let h = size.height
+            func p(_ nx: CGFloat, _ ny: CGFloat) -> CGPoint {
+                CGPoint(x: nx * w, y: ny * h)
+            }
+
+            // Ergonomic MX Master 3S body outline
+            var bodyPath = Path()
+            bodyPath.move(to: p(0.32, 0.08))
+            bodyPath.addCurve(to: p(0.76, 0.11), control1: p(0.46, 0.03), control2: p(0.65, 0.04))
+            bodyPath.addCurve(to: p(0.84, 0.62), control1: p(0.85, 0.24), control2: p(0.88, 0.44))
+            bodyPath.addCurve(to: p(0.42, 0.94), control1: p(0.80, 0.84), control2: p(0.62, 0.96))
+            bodyPath.addCurve(to: p(0.14, 0.72), control1: p(0.24, 0.92), control2: p(0.14, 0.84))
+            bodyPath.addCurve(to: p(0.22, 0.44), control1: p(0.14, 0.60), control2: p(0.17, 0.50))
+            bodyPath.addCurve(to: p(0.32, 0.08), control1: p(0.26, 0.34), control2: p(0.27, 0.18))
+            bodyPath.closeSubpath()
+
+            ctx.fill(
+                bodyPath,
+                with: .linearGradient(
+                    Gradient(colors: scheme == .dark
+                        ? [Color(red: 0.32, green: 0.34, blue: 0.39), Color(red: 0.17, green: 0.18, blue: 0.22)]
+                        : [Color(red: 0.28, green: 0.30, blue: 0.35), Color(red: 0.15, green: 0.16, blue: 0.20)]),
+                    startPoint: p(0.3, 0.05),
+                    endPoint: p(0.7, 0.95)
+                )
+            )
+            ctx.stroke(
+                bodyPath,
+                with: .color(Color.white.opacity(scheme == .dark ? 0.18 : 0.24)),
+                lineWidth: 1.0
+            )
+
+            // Split click seam
+            var seam = Path()
+            seam.move(to: p(0.54, 0.06))
+            seam.addLine(to: p(0.54, 0.39))
+            seam.move(to: p(0.27, 0.42))
+            seam.addQuadCurve(to: p(0.54, 0.39), control: p(0.40, 0.40))
+            seam.addQuadCurve(to: p(0.83, 0.41), control: p(0.68, 0.39))
+            ctx.stroke(seam, with: .color(Color.black.opacity(0.45)), lineWidth: 1.0)
+
+            // CNC Stainless MagSpeed Wheel
+            let wheelRect = CGRect(x: w * 0.485, y: h * 0.14, width: w * 0.11, height: h * 0.18)
+            let wheelPath = Path(roundedRect: wheelRect, cornerRadius: w * 0.04)
+            ctx.fill(
+                wheelPath,
+                with: .linearGradient(
+                    Gradient(colors: [Color(white: 0.92), Color(white: 0.58), Color(white: 0.85)]),
+                    startPoint: CGPoint(x: wheelRect.minX, y: wheelRect.minY),
+                    endPoint: CGPoint(x: wheelRect.maxX, y: wheelRect.maxY)
+                )
+            )
+
+            // Mode-Shift accent button
+            let msRect = CGRect(x: w * 0.50, y: h * 0.35, width: w * 0.08, height: h * 0.08)
+            ctx.fill(Path(roundedRect: msRect, cornerRadius: w * 0.025), with: .color(M.accent))
+
+            // Thumb horizontal steel wheel
+            let twRect = CGRect(x: w * 0.22, y: h * 0.43, width: w * 0.065, height: h * 0.15)
+            ctx.fill(Path(roundedRect: twRect, cornerRadius: w * 0.02), with: .color(Color(white: 0.78)))
+        }
     }
 }
 
@@ -85,7 +156,7 @@ enum MXHotspot: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - Photorealistic 3D MX Master 3 Interactive Stage (Logi Options+ Surpassing)
+// MARK: - Photorealistic 1536px Studio Stage (Razor-Sharp Anti-Aliased Product View)
 
 struct MXMaster3HeroStageView: View {
     let settings: MXMouseSettings
@@ -101,7 +172,7 @@ struct MXMaster3HeroStageView: View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            let mouseSide = min(310.0, min(h - 24, w * 0.48))
+            let mouseSide = min(312.0, min(h - 24, w * 0.48))
             let cx = w * 0.50
             let cy = h * 0.50
 
@@ -109,29 +180,30 @@ struct MXMaster3HeroStageView: View {
                 // 스튜디오 스포트라이트 배경 글로우
                 RadialGradient(
                     colors: scheme == .dark
-                        ? [M.accent.opacity(0.14), M.tint(0x0E1524).opacity(0.0)]
-                        : [M.accent.opacity(0.10), Color.clear],
+                        ? [M.accent.opacity(0.14), Color.clear]
+                        : [M.accent.opacity(0.09), Color.clear],
                     center: .center,
                     startRadius: 20,
                     endRadius: mouseSide * 0.85
                 )
 
-                // 실사 3D MX Master 3 제품 렌더 (알파 투명 PNG -> 라이트/다크 완벽 융합)
+                // 1536×1536 디프린지·안티앨리어싱 실사 MX Master 3S 제품 렌더 (외곽 깨짐 0%)
                 if let nsImg = MXProductArtwork.mxMaster3Image() {
                     Image(nsImage: nsImg)
                         .resizable()
+                        .antialiased(true)
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
                         .frame(width: mouseSide, height: mouseSide)
                         .shadow(
-                            color: Color.black.opacity(scheme == .dark ? 0.58 : 0.24),
-                            radius: 26,
-                            y: 14
+                            color: Color.black.opacity(scheme == .dark ? 0.58 : 0.22),
+                            radius: 24,
+                            y: 12
                         )
                         .position(x: cx, y: cy)
                 } else {
-                    Glyph("computermouse.fill", 84)
-                        .foregroundStyle(M.sub)
+                    MXVectorSilhouetteGlyph()
+                        .frame(width: mouseSide * 0.72, height: mouseSide * 0.86)
                         .position(x: cx, y: cy)
                 }
 
@@ -187,46 +259,12 @@ struct MXMaster3HeroStageView: View {
                 // 좌우 플로팅 콜아웃 라벨 카드 (버튼명 + 현재 할당 동작)
                 ForEach(MXHotspot.allCases) { spot in
                     let pos = calloutCardCenter(for: spot, cx: cx, cy: cy, side: mouseSide, width: w)
-                    let selected = spot == selectedHotspot
-                    let pulsed = pulsedHotspotID == spot.rawValue
-                    let alignRight = isLeftSide(spot)
-                    Button {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                            onSelect(spot)
-                        }
-                    } label: {
-                        VStack(alignment: alignRight ? .trailing : .leading, spacing: 2) {
-                            Text(spot.title(isKo: isKo))
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(selected || pulsed ? .white : M.ink)
-                                .lineLimit(1)
-                            Text(spot.activeActionSummary(settings: settings, profile: activeProfile, isKo: isKo))
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(selected || pulsed ? Color.white.opacity(0.86) : M.sub)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .frame(minWidth: 122, alignment: alignRight ? .trailing : .leading)
-                        .background(
-                            selected || pulsed
-                                ? M.primaryFill
-                                : (scheme == .dark ? M.tint(0x1A2438).opacity(0.95) : Color.white.opacity(0.96)),
-                            in: M.shape(11)
-                        )
-                        .shadow(
-                            color: Color.black.opacity(scheme == .dark ? 0.34 : 0.09),
-                            radius: selected ? 10 : 6,
-                            y: 3
-                        )
-                        .contentShape(M.shape(11))
-                    }
-                    .buttonStyle(.plain)
-                    .position(x: pos.x, y: pos.y)
+                    calloutButton(for: spot, alignTrailing: isLeftSide(spot))
+                        .position(x: pos.x, y: pos.y)
                 }
             }
         }
-        .frame(height: 360)
+        .frame(height: 364)
         .background(
             M.shape(20)
                 .fill(
@@ -249,7 +287,7 @@ struct MXMaster3HeroStageView: View {
         }
     }
 
-    /// 768x768 투명 PNG 내 각 물리 버튼의 1px 정밀 좌표 매핑.
+    /// 1536x1536 투명 PNG 내 각 물리 버튼의 1px 정밀 좌표 매핑.
     private func pinPoint(for spot: MXHotspot, cx: CGFloat, cy: CGFloat, side: CGFloat) -> CGPoint {
         let originX = cx - side / 2.0
         let originY = cy - side / 2.0
@@ -289,6 +327,43 @@ struct MXMaster3HeroStageView: View {
     private func calloutAnchor(for spot: MXHotspot, cx: CGFloat, cy: CGFloat, side: CGFloat, width: CGFloat) -> CGPoint {
         let c = calloutCardCenter(for: spot, cx: cx, cy: cy, side: side, width: width)
         return CGPoint(x: isLeftSide(spot) ? c.x + 56 : c.x - 56, y: c.y)
+    }
+
+    private func calloutButton(for spot: MXHotspot, alignTrailing: Bool) -> some View {
+        let selected = spot == selectedHotspot
+        let pulsed = pulsedHotspotID == spot.rawValue
+        return Button {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                onSelect(spot)
+            }
+        } label: {
+            VStack(alignment: alignTrailing ? .trailing : .leading, spacing: 2) {
+                Text(spot.title(isKo: isKo))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(selected || pulsed ? .white : M.ink)
+                    .lineLimit(1)
+                Text(spot.activeActionSummary(settings: settings, profile: activeProfile, isKo: isKo))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(selected || pulsed ? Color.white.opacity(0.86) : M.sub)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .frame(minWidth: 122, alignment: alignTrailing ? .trailing : .leading)
+            .background(
+                selected || pulsed
+                    ? M.primaryFill
+                    : (scheme == .dark ? M.tint(0x1A2438).opacity(0.95) : Color.white.opacity(0.96)),
+                in: M.shape(11)
+            )
+            .shadow(
+                color: Color.black.opacity(scheme == .dark ? 0.34 : 0.09),
+                radius: selected ? 10 : 6,
+                y: 3
+            )
+            .contentShape(M.shape(11))
+        }
+        .buttonStyle(.plain)
     }
 }
 

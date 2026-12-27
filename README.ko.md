@@ -4,20 +4,34 @@
 
 # Modiv (모디브)
 
-**26종 네이티브 macOS 플래그십 스튜디오 · 상주 데몬 0개 · 삭제 시 잔여 0 Byte**
+**100% 무료 오픈소스 macOS 네이티브 플랫폼 · 26종 플래그십 스튜디오 · 삭제 잔여 0 Byte**
 
-*연간 $1,228 상당의 전 세계 유료·무료 Mac 유틸리티 36종을 단 하나의 초경량 네이티브 앱으로 통합했습니다.*
+*연간 $1,228 상당의 전 세계 유료·무료 Mac 유틸리티 36종을 단 하나의 초경량 Swift + Rust 네이티브 앱으로 통합했습니다.*
 
-**[English](README.md)** &nbsp;|&nbsp; **한국어**
+**[English](README.md)** &nbsp;|&nbsp; **한국어** &nbsp;|&nbsp; **[日本語](README.ja.md)** &nbsp;|&nbsp; **[简体中文](README.zh-CN.md)**
 
 <br />
 
-[![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://www.apple.com/macos/)
-[![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust_Wasm-2563EB?style=for-the-badge)](Package.swift)
-[![Flagships](https://img.shields.io/badge/공식_플래그십-26종_스튜디오-0284C7?style=for-the-badge)](#26종-네이티브-플래그십-스튜디오)
-[![Footprint](https://img.shields.io/badge/실측_메모리-46.8_MB-1E293B?style=for-the-badge)](#아키텍처-및-성능-실측)
-[![Zero Residue](https://img.shields.io/badge/삭제_잔여물-0_Bytes-0EA5E9?style=for-the-badge)](#zero-residue-0-byte-단일-볼트)
-[![Languages](https://img.shields.io/badge/다국어-한국어_%2F_English-334155?style=for-the-badge)](README.md)
+[![GitHub Stars](https://img.shields.io/github/stars/ezBuilder/modiv?style=for-the-badge&color=F59E0B&label=GitHub%20Star)](https://github.com/ezBuilder/modiv/stargazers)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0EA5E9?style=for-the-badge)](LICENSE)
+[![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
+[![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-2563EB?style=for-the-badge)](Package.swift)
+[![Flagships](https://img.shields.io/badge/공식_큐레이션_스토어-26종_스튜디오-0284C7?style=for-the-badge)](#26종-네이티브-플래그십-스튜디오)
+[![Languages](https://img.shields.io/badge/다국어-8개국어_지원-334155?style=for-the-badge)](#다국어-지원-8개국어)
+[![Zero Residue](https://img.shields.io/badge/삭제_잔여물-0_Bytes-1E293B?style=for-the-badge)](#zero-residue-0-byte-단일-볼트-및-코어-엔진-분리)
+[![Sponsors](https://img.shields.io/badge/후원-GitHub_Sponsors-DB2777?style=for-the-badge)](https://github.com/sponsors/ezBuilder)
+
+<br />
+
+[최신 릴리스 다운로드](https://github.com/ezBuilder/modiv/releases) &nbsp;&middot;&nbsp;
+[GitHub Star 누르기](https://github.com/ezBuilder/modiv) &nbsp;&middot;&nbsp;
+[스토어 신규 모듈 신청](https://github.com/ezBuilder/modiv/issues/new?template=module-request.yml) &nbsp;&middot;&nbsp;
+[모듈 버그 신고](https://github.com/ezBuilder/modiv/issues/new?template=bug-report.yml) &nbsp;&middot;&nbsp;
+[기능 추가 요청](https://github.com/ezBuilder/modiv/issues/new?template=feature-request.yml)
+
+<br />
+
+> **Modiv가 유료 Mac 앱을 하나라도 대체했거나 RAM을 아껴주었다면 우측 상단 `Star`를 한 번 눌러주세요 — 1초면 Modiv를 계속 100% 무료로 유지하고 더 많은 Mac 사용자에게 알리는 데 큰 힘이 됩니다.**
 
 <br />
 
@@ -33,24 +47,28 @@
 
 ## 왜 Modiv인가?
 
-대부분의 Mac 사용자는 클립보드, 창 정리, 모니터 밝기, 배터리 보호, 마우스 드라이버, PDF 압축, 음성 받아쓰기를 위해 **10~20개의 상주 앱과 백그라운드 데몬**을 설치합니다. 그 결과 메모리는 수 GB씩 낭비되고, 앱을 지워도 `~/Library` 곳곳에 잔여 `.plist`와 캐시가 남습니다.
+대부분의 Mac 사용자는 클립보드, 창 스냅, 외장 모니터 DDC 밝기, MX Master 마우스 설정, 배터리 보호, 디스크 정리, 오디오 믹서를 위해 **10~20개의 상주 앱과 백그라운드 데몬**을 설치합니다. 그 결과 메모리는 수 GB씩 낭비되고, 앱을 지워도 `~/Library` 곳곳에 잔여 `.plist`와 캐시가 남습니다.
 
-**Modiv**는 이 문제를 아키텍처 수준에서 해결했습니다.
+**Modiv**는 이 모든 기능을 누구나 소스를 검증할 수 있는 **100% 무료 MIT 오픈소스 단일 네이티브 앱**으로 통합했습니다.
 
 | 비교 항목 | 기존 개별 유틸리티 20~36종 설치 | **Modiv (모디브)** |
 |---|---:|---:|
-| **상주 백그라운드 데몬** | 12~20개+ (예: Logi Options+ 단독 829 MB) | **0개** (단일 온디맨드 호스트) |
-| **실측 메모리 (`phys_footprint`)** | 1.5 GB ~ 3.0 GB+ | **46.8 MB** |
+| **상주 백그라운드 데몬** | 12~20개+ (예: Logi Options+ 단독 829 MB) | **선택형 단일 코어 엔진 1개** (창 닫아도 무중단) |
+| **실측 메모리 (`phys_footprint`)** | 1.5 GB ~ 3.0 GB+ | **약 47 MB** |
 | **모듈 삭제 시 잔여 파일** | `~/Library/Preferences`, `Caches` 산재 | **0 Bytes** (단일 불투명 볼트 격리) |
-| **네트워크 · 프라이버시** | 클라우드 계정 · 텔레메트리 강제 | **100% 오프라인 · 온디바이스** |
-| **연간 소프트웨어 구독/구매 비용** | **$1,228 / 년** | **$0** (로컬 네이티브 통합) |
-| **커스텀 확장성** | 불가 또는 수동 스크립트 | **내장 AI 스튜디오 + Rust Wasm 샌드박스** |
+| **네트워크 · 프라이버시** | 클라우드 계정 · 텔레메트리 강제 | **100% 로컬 · 투명한 오픈소스** |
+| **연간 소프트웨어 비용** | **$1,228 / 년** | **$0 영구 무료 (MIT 라이선스)** |
+| **스토어 품질 관리** | 파편화된 설치 · 들쭉날쭉한 UI | **공식 검수 큐레이션 스토어 + 원클릭 추천 팩** |
 
 ---
 
-## 내장 스토어: 26종 네이티브 플래그십
+## 공식 큐레이션 스토어 · 공지 · 자동 업데이트
 
-필요한 스튜디오만 원클릭으로 설치하고, 쓰지 않는 모듈은 0-Byte로 즉시 깔끔하게 제거할 수 있습니다.
+필요한 스튜디오만 원클릭으로 설치하거나 **Mac 필수 스타터 팩 · 개발자 프로 팩 · 하드웨어 데스크셋업 팩 · 크리에이터 집중 팩**을 한 번에 설치할 수 있습니다. 쓰지 않는 모듈은 0-Byte로 즉시 깔끔하게 제거됩니다.
+
+- **원클릭 자동 업데이트**: GitHub Releases 최신 버전 자동 감지, SHA-256 무결성 검증, 앱 내 바로 다운로드.
+- **앱 내 공지사항 센터**: 출시 소식·업데이트 안내·신규 모듈 추가 소식을 앱 타이틀바에서 즉시 확인.
+- **원클릭 버그 신고 · 신규 모듈 신청**: 모든 모듈 헤더와 스토어에서 버튼 한 번으로 macOS·칩셋·모듈 버전이 자동 입력된 접수 창을 열어 버그 신고·기능 제안·신규 모듈을 신청할 수 있습니다.
 
 <div align="center">
 <picture>
@@ -68,7 +86,7 @@
   <tr>
     <td width="50%">
       <img src="docs/assets/studio-mxmouse.png" alt="MX 마우스 프로 스튜디오" width="100%" />
-      <p align="center"><strong>#13 MX 마우스 프로 (HID++ 2.0)</strong><br />Logi Options+ 없이 MX Master 3/3S 하드웨어 DPI · MagSpeed SmartShift · 5방향 엄지 제스처 1:1 정밀 제어</p>
+      <p align="center"><strong>#13 MX 마우스 프로 (HID++ 2.0)</strong><br />Logi Options+ 없이 MX Master 3/3S 하드웨어 DPI · MagSpeed SmartShift · 저속 10x 스크롤 부스트 · 5방향 엄지 제스처 1:1 정밀 제어</p>
     </td>
     <td width="50%">
       <img src="docs/assets/studio-clipboard.png" alt="클립보드 프로 스튜디오" width="100%" />
@@ -78,11 +96,11 @@
   <tr>
     <td width="50%">
       <img src="docs/assets/studio-stats.png" alt="시스템 모니터 프로 스튜디오" width="100%" />
-      <p align="center"><strong>#2 시스템 모니터 프로 (Apple Silicon)</strong><br />P/E 코어 실시간 부하 · 전력(W) · 온도 · 네트워크/SSD · 마이크/웹캠 프라이버시 감시</p>
+      <p align="center"><strong>#2 시스템 모니터 프로 (Apple Silicon)</strong><br />P/E 코어 실시간 부하 · IOReport 전력(W) · 온도 · 네트워크/SSD · 마이크/웹캠 프라이버시 감시</p>
     </td>
     <td width="50%">
-      <img src="docs/assets/studio-ai.png" alt="AI 스튜디오" width="100%" />
-      <p align="center"><strong>내장 AI 스튜디오 (Rust Wasm 샌드박스)</strong><br />자연어 프롬프트 한 줄로 나만의 도구를 생성하고 Ed25519·보안 게이트 검증 후 즉시 설치·배포</p>
+      <img src="docs/assets/hero-home-light.png" alt="Bento 대시보드 및 디스플레이 DDC Pro" width="100%" />
+      <p align="center"><strong>Bento 대시보드 · 디스플레이 DDC Pro</strong><br />1px 정밀 정렬 자율 대시보드, Apple Silicon IOAVService 1:1 실측 DDC 동기화, RGB·ColorSync ICC·HDR·회전·미러링·공장 초기화</p>
     </td>
   </tr>
 </table>
@@ -91,14 +109,12 @@
 
 ## 26종 네이티브 플래그십 스튜디오
 
-전 세계 인기 유료·무료 macOS 앱 **36종**의 핵심 기능을 중복 없이 26개 네이티브 스튜디오로 통합했습니다.
-
 ### 생산성 · 워크플로우
 | # | 플래그십 스튜디오 | 대체 상용 · 오픈소스 앱 | 핵심 macOS 네이티브 기술 | 연간 절감 |
 |---:|---|---|---|---:|
 | 1 | **클립보드 프로** (`modiv.clipboard`) | Paste, Pure Paste / Maccy | 멀티 UTI 핀보드, SQLite FTS5, Vision OCR, ConcealedType 차단 | $30/년 |
 | 5 | **파일 선반 · 노치 허브** (`modiv.shelf`) | Dropover, Yoink, Alcove, Bartender / BoringNotch, Ice | 드래그 흔들기 선반, 노치 미디어 HUD, LAN 공유, 메뉴바 정리 | $48/년 |
-| 9 | **윈도우 · 라이브 스위처** (`modiv.window`) | Rectangle Pro / Rectangle, AeroSpace, AltTab, Loop | 무-SIP `AXUIElement`, 라이브 썸네일, 20종 스냅 레이아웃 | $10/년 |
+| 9 | **윈도우 · 라이브 스위처** (`modiv.window`) | Rectangle Pro / Rectangle, AeroSpace, AltTab, Loop | 가장자리 드래그 글래스 스냅, 17종 단축키, 무-SIP `AXUIElement` | $10/년 |
 | 14 | **오토 폴더 · 일괄 리네임** (`modiv.autofolder`) | Hazel, A Better Finder Rename / Transnomino | `DispatchSource` FSEvents, 정규식/날짜 리네임, 100% Undo | $70/년 |
 | 15 | **텍스트 확장 · 스니펫 프로** (`modiv.expander`) | TextExpander, Typinator / Espanso | `GlobalEventTapHub`, 동적 매크로, Espanso YAML 호환 | $40/년 |
 | 16 | **자연어 스마트 계산 노트** (`modiv.soulver`) | Soulver 3, Calca / Numi | 자연어 수식, 변수, 평수/단위 변환, 오프라인 환율, 날짜 | $35/년 |
@@ -110,11 +126,11 @@
 ### 하드웨어 · 오디오 · 입력
 | # | 플래그십 스튜디오 | 대체 상용 · 오픈소스 앱 | 핵심 macOS 네이티브 기술 | 연간 절감 |
 |---:|---|---|---|---:|
-| 6 | **디스플레이 DDC 프로** (`modiv.display`) | BetterDisplay Pro / MonitorControl | Apple Silicon `IOAVService` DDC/CI, HiDPI, 가상 화면 | $22/년 |
-| 7 | **오디오 믹서 · 에어팟 가드** (`modiv.audio`) | SoundSource, ToothFairy / CoreAudio | macOS 14.2+ 네이티브 `ProcessTap`(커널 확장 0), 10밴드 EQ | $56/년 |
-| 8 | **배터리 가드 · 전력 프로** (`modiv.power`) | AlDente Pro, Lungo / Amphetamine | 실시간 Power Flow(W), 충전 세일링, `IOPMAssertion` | $19/년 |
+| 6 | **디스플레이 DDC 프로** (`modiv.display`) | BetterDisplay Pro / MonitorControl | `IOAVService` 1:1 버스 매칭, 실측 VCP 동기화, RGB/HDR/ICC, 회전, 공장 초기화 | $22/년 |
+| 7 | **오디오 믹서 · 에어팟 가드** (`modiv.audio`) | SoundSource, ToothFairy / CoreAudio | macOS 14.2+ 네이티브 `ProcessTap`(커널 확장 0), 10밴드 EQ, BT 마이크 가드 | $56/년 |
+| 8 | **배터리 가드 · 전력 프로** (`modiv.power`) | AlDente Pro, Lungo / Amphetamine | 실시간 Power Flow(W), 충전 세일링, 영속 `IOPMAssertion` 잠자기 방지 | $19/년 |
 | 11 | **한영 입력 · 마우스 정밀** (`modiv.input`) | BetterMouse / Mos, LinearMouse, Input Source Pro | 앱·URL별 한영 자동 전환, 커서 배지, 관성 스크롤 | $8/년 |
-| 13 | **MX 마우스 프로** (`modiv.mxmouse`) | Logi Options+, SteerMouse / logiops | 직접 HID++ 2.0 드라이버, 1:1 DPI/스크롤, MagSpeed, 제스처 | $30/년 |
+| 13 | **MX 마우스 프로** (`modiv.mxmouse`) | Logi Options+, SteerMouse / logiops | 직접 HID++ 2.0 드라이버, 1:1 DPI/스크롤, MagSpeed, 저속 부스트, 제스처 | $30/년 |
 
 ### 미디어 · 발표 · 협업
 | # | 플래그십 스튜디오 | 대체 상용 · 오픈소스 앱 | 핵심 macOS 네이티브 기술 | 연간 절감 |
@@ -131,69 +147,73 @@
 | # | 플래그십 스튜디오 | 대체 상용 · 오픈소스 앱 | 핵심 macOS 네이티브 기술 | 연간 절감 |
 |---:|---|---|---|---:|
 | 2 | **시스템 모니터 프로** (`modiv.stats`) | iStat Menus 7, TG Pro / Stats, macmon, OverSight | Mach 텔레메트리, P/E 코어, 전력/온도, 마이크/웹캠 감시 | $22/년 |
-| 3 | **Mac 클리너 · 디스크 맵** (`modiv.cleaner`) | CleanMyMac, DaisyDisk / Mole, Pearcleaner, Latest | 60fps 방사형 Sunburst 맵, 휴지통 Sentinel, 개발 캐시 | $50/년 |
+| 3 | **Mac 클리너 · 디스크 맵** (`modiv.cleaner`) | CleanMyMac, DaisyDisk / Mole, Pearcleaner, Latest | 60fps 방사형 Sunburst 맵, 백그라운드 에이전트 완전 정리, 휴지통 Sentinel | $50/년 |
 | 12 | **로컬 포트 · Docker · Git 허브** (`modiv.devports`) | PortKiller / Sloth, OrbStack, Homebrew Services | `libproc` 포트 조회, Docker/OrbStack UDS, 본인 UID 종료 | $15/년 |
 | 20 | **네트워크 · 보안 감사 가드** (`modiv.netguard`) | Little Snitch, WiFi Explorer / LuLu, KnockKnock | 외부 소켓 감시, `SecStaticCode` 시작 프로그램, CoreWLAN | $96/년 |
 
-> **기본 내장 플랫폼 기능**: 자율 드래그·리사이즈 **Bento 대시보드**, 전역 **커맨드 팔레트(`⌘K`)**, **AI 스튜디오**(자연어 플러그인 생성), Ed25519·SHA-256 검증 **Rust Wasm 샌드박스**.
-
 ---
 
-## 아키텍처 및 성능 실측
+## Zero-Residue 0-Byte 단일 볼트 및 코어 엔진 분리
 
-### Zero-Residue 0-Byte 단일 볼트
-Modiv의 모든 플래그십과 커스텀 플러그인은 `~/Library/Preferences`, `~/Library/LaunchAgents`, 시스템 캐시에 직접 쓰지 않고 단일 불투명 볼트 안에 격리됩니다.
+- **0-Byte 단일 볼트**: 모든 모듈 상태는 단일 볼트 안에 격리되며, 삭제 시 잔여 0 Bytes를 검증합니다.
+- **코어 엔진 분리 (`Modiv --core-daemon`)**: 설정에서 원클릭으로 활성화하면 메인 UI 창을 닫아도 창 스냅·MX 마우스·잠자기 방지·클립보드 엔진이 백그라운드에서 무중단 동작합니다.
 
 ```text
 ~/Library/Application Support/Modiv/Vault/
   ├── vault.sqlite           # 통합 WAL 데이터베이스 (KV, FTS5, 텔레메트리)
-  └── plugins/<plugin_id>/   # 모듈 격리 저장소
-                             # -> 6단계 삭제 시 잔여 0 Bytes 실측 검증
+  └── plugins/<plugin_id>/   # 모듈 격리 저장소 (삭제 시 잔여 0 Bytes)
 ```
-
-### Apple Silicon 릴리스 빌드 실측 지표
-- **물리 메모리 점유 (`phys_footprint`)**: `46.84 MB`
-- **상주 메모리 (`RAM_RSS`)**: `81.05 MB`
-- **UI 렌더 지연 (`RENDER_LATENCY_MS`)**: `0.200 ms`
-- **삭제 후 잔여 바이트 (`PURGE_REMAINING_BYTES`)**: `0 Bytes`
-- **시스템 잔여 Plist (`PREFERENCES_PLUGIN_PLISTS`)**: `0개`
-- **자동화 테스트 스위트**: `97 / 97 XCTests 통과` (디자인 린트, 볼트 격리, 26종 라이프사이클, Bento UI E2E, Wave 1–4)
 
 ---
 
 ## 소스에서 빌드 및 검증
 
-### 요구 환경
-- macOS 14.0+ (Sonoma / Sequoia / Tahoe)
-- Xcode 16+ / Swift 5.10+
-- Rust 툴체인 (`rustup target add wasm32-unknown-unknown`)
-
-### 1. 전체 테스트 실행
 ```bash
+# 1. 단위 · 린트 테스트
 swift test
-```
 
-### 2. 개발용 앱 번들 (`Modiv-Dev.app`) 빌드 + 26종 스모크 E2E
-```bash
+# 2. 개발 빌드 + 26종 플래그십 & 벤토 1px E2E 스모크 검증
 bash scripts/build.sh
-```
 
-### 3. Developer ID 정식 서명 릴리스 빌드
-```bash
+# 3. Developer ID 서명 릴리스 빌드
 bash scripts/build.sh --developer-id "Developer ID Application: 이름 (TEAMID)"
-```
-
-### 4. 내장 진단 · 벤치마크 실행
-```bash
-# 26종 라이프사이클, Bento 리사이즈 E2E, AI 생성 및 0-Byte 삭제 스모크 검증
-./Modiv-Dev.app/Contents/MacOS/Modiv --smoke
-
-# 실시간 phys_footprint, RSS, 렌더 지연 및 0-Byte 삭제 실측
-./Modiv-Dev.app/Contents/MacOS/Modiv --ram-check
 ```
 
 ---
 
+## 다국어 지원 (8개국어)
+
+macOS 시스템 언어를 자동 감지하며, 타이틀바 또는 설정에서 **8개국어**로 즉시 전환할 수 있습니다:
+**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français**.
+
+---
+
+## 커뮤니티 · Star 응원 · 신규 모듈 신청
+
+- **GitHub Star로 응원하기**: 우측 상단 **Star** 클릭 한 번이 무료 오픈소스 개발을 지속하는 가장 큰 힘입니다.
+- **Mac 사용자에게 공유하기**: [Threads 공유](https://www.threads.net/intent/post?text=%EC%97%B0%EA%B0%84%20%241%2C228%20%EC%83%81%EB%8B%B9%20Mac%20%EC%9C%A0%EB%A3%8C%20%EC%95%B1%2036%EC%A2%85%EC%9D%84%2047MB%20%EB%AC%B4%EB%A3%8C%20%EC%98%A4%ED%94%88%EC%86%8C%EC%8A%A4%20Swift%2BRust%20%EC%95%B1%20%ED%95%98%EB%82%98%EB%A1%9C%20%ED%86%B5%ED%95%A9%ED%95%9C%20Modiv%20https%3A%2F%2Fgithub.com%2FezBuilder%2Fmodiv) &nbsp;&middot;&nbsp; [X 공유](https://twitter.com/intent/tweet?text=Modiv%20-%20%EC%97%B0%EA%B0%84%20%241%2C228%20%EC%83%81%EB%8B%B9%20Mac%20%EC%9C%A0%ED%8B%B8%EB%A6%AC%ED%8B%B0%2036%EC%A2%85%EC%9D%84%20%ED%95%98%EB%82%98%EB%A1%9C%20%ED%86%B5%ED%95%A9%ED%95%9C%20100%25%20%EB%AC%B4%EB%A3%8C%20%EC%98%A4%ED%94%88%EC%86%8C%EC%8A%A4%20macOS%20%ED%94%8C%EB%9E%AB%ED%8F%BC&url=https%3A%2F%2Fgithub.com%2FezBuilder%2Fmodiv)
+- **스토어 신규 모듈 신청**: [신규 모듈 신청 폼](https://github.com/ezBuilder/modiv/issues/new?template=module-request.yml) (투표가 많은 모듈부터 네이티브로 개발해 공식 스토어에 추가합니다)
+- **모듈 버그 신고**: [버그 신고 폼](https://github.com/ezBuilder/modiv/issues/new?template=bug-report.yml)
+- **기여 가이드**: [CONTRIBUTING.md](CONTRIBUTING.md)
+- **개발 후원**: [GitHub Sponsors](https://github.com/sponsors/ezBuilder)
+- **보안 · 직접 문의**: `builder.ez+modiv@gmail.com`
+
+---
+
+## Star History
+
 <div align="center">
-  <sub>Swift · SwiftUI · AppKit · CoreGraphics · CoreAudio · Rust WebAssembly로 제작된 macOS 네이티브 플랫폼</sub>
+<a href="https://star-history.com/#ezBuilder/modiv&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ezBuilder/modiv&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ezBuilder/modiv&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=ezBuilder/modiv&type=Date" width="100%" />
+ </picture>
+</a>
+</div>
+
+---
+
+<div align="center">
+  <sub>MIT License &middot; Swift · SwiftUI · AppKit · CoreGraphics · IOKit · CoreAudio · Rust로 제작된 무료 오픈소스 macOS 플랫폼</sub>
 </div>

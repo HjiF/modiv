@@ -117,7 +117,7 @@ Modiv 호스트 앱과 `modiv.clipboard` 등 로컬 유틸리티는 **100% 온�
 
 ### 7.1 영향 테스트 및 자동 검증 명령
 1. **Rust 런타임 & Wasm 플러그인 테스트**:
-   `RUSTUP_HOME=/Users/ezbuilder/.rustup CARGO_HOME=/Users/ezbuilder/.cargo PATH="/Users/ezbuilder/.cargo/bin:/opt/homebrew/bin:$PATH" cargo test --manifest-path rust/Cargo.toml`
+   `cargo test --manifest-path rust/Cargo.toml`
 2. **Swift 코어 단위/통합/린트 테스트**:
    `swift test` (`VaultAndPurgeTests`, `WasmSandboxTests`, `DesignLintTests`)
 3. **앱 번들 빌드 · 서명 · 스모크**:
