@@ -1,6 +1,6 @@
 import Foundation
 
-/// 26종 공식 플래그십 모듈의 8개국어(한·영·일·중간·중번·스·독·프) 메타데이터 및 스토어 한 줄 카피 카탈로그.
+/// 26종 공식 플래그십 모듈의 9개국어(한·영·일·중간·중번·스·독·프·포) 메타데이터 및 스토어 한 줄 카피 카탈로그.
 public enum L10nModuleCatalogExtra {
     private struct LocalizedModulePack {
         let name: String
@@ -31,6 +31,7 @@ public enum L10nModuleCatalogExtra {
         case .es: return esModules[id]
         case .de: return deModules[id]
         case .fr: return frModules[id]
+        case .ptBR: return ptBRModules[id]
         }
     }
 
@@ -264,5 +265,34 @@ public enum L10nModuleCatalogExtra {
         FlagshipCatalog.popActionsID: .init(name: "Actions Pop", subtitle: "Barre flottante sur sélection de texte, calcul et nettoyage URL", category: "Productivité", tagline: "Barre d'actions instantanée sur toute sélection"),
         FlagshipCatalog.voiceNoteID: .init(name: "Voix et Sous-titres", subtitle: "Dictée hors ligne, transcription audio et export SRT/VTT", category: "Médias", tagline: "Dictée sur appareil et sous-titres SRT/VTT"),
         FlagshipCatalog.dialogJumpID: .init(name: "Accès Rapide Dialogues", subtitle: "Favoris ⌘1-⌘9 dans Ouvrir/Enregistrer et saut Finder", category: "Productivité", tagline: "Raccourcis ⌘1-⌘9 dans les boîtes Ouvrir/Enregistrer")
+    ]
+
+    private static let ptBRModules: [String: LocalizedModulePack] = [
+        FlagshipCatalog.mxMouseID: .init(name: "MX Mouse Pro", subtitle: "MX Master 3/3S HID++ 2.0 DPI, MagSpeed e gestos sem o Logi Options+", category: "Hardware", tagline: "Controle total do MX Master sem bloatware"),
+        FlagshipCatalog.clipboardID: .init(name: "Área de Transferência Pro", subtitle: "Quadros multi-UTI, busca FTS5, Vision OCR e Pure Paste", category: "Produtividade", tagline: "Encontre na hora textos, imagens e cores copiados"),
+        FlagshipCatalog.statsID: .init(name: "Monitor do Sistema Pro", subtitle: "Núcleos P/E, energia (W), temperatura, rede/SSD e privacidade", category: "Sistema", tagline: "CPU, memória, temperatura e energia em um relance"),
+        FlagshipCatalog.cleanerID: .init(name: "Limpeza do Mac", subtitle: "Mapa de disco Sunburst, Sentinel da Lixeira, caches de dev e atualizações", category: "Sistema", tagline: "Visualize e recupere espaço em disco rapidamente"),
+        FlagshipCatalog.captureID: .init(name: "Captura e OCR", subtitle: "Anotações com ScreenCaptureKit, Vision OCR e compressão automática", category: "Mídia", tagline: "Capture, anote, extraia texto e comprima"),
+        FlagshipCatalog.shelfID: .init(name: "Notch e Prateleira", subtitle: "Prateleira ao agitar, HUD de mídia no notch, envio via LAN e barra de menus", category: "Produtividade", tagline: "Central de mídia no notch e prateleira de arquivos"),
+        FlagshipCatalog.displayID: .init(name: "Monitor DDC Pro", subtitle: "Brilho DDC/CI real, RGB, HDR, ICC, restauração de fábrica e HiDPI", category: "Hardware", tagline: "Brilho DDC real, RGB, HDR, rotação e restauração"),
+        FlagshipCatalog.audioID: .init(name: "Mixer de Áudio Pro", subtitle: "Volume por app com ProcessTap, equalizador de 10 bandas e trava do microfone AirPods", category: "Áudio", tagline: "Volume por app e equalizador de 10 bandas"),
+        FlagshipCatalog.powerID: .init(name: "Guardião da Bateria", subtitle: "Fluxo de energia (W), limite de carga e bloqueio inteligente do repouso", category: "Hardware", tagline: "Limite de carga de 80% e bloqueio do repouso"),
+        FlagshipCatalog.windowID: .init(name: "Gerenciador de Janelas", subtitle: "Encaixe nas bordas, 17 atalhos, alternador AltTab e layouts", category: "Janelas", tagline: "Encaixe janelas nas bordas e alterne apps ao vivo"),
+        FlagshipCatalog.meetingID: .init(name: "Calendário e Foco", subtitle: "Mais de 50 serviços de reunião, alertas de 1 min, Pomodoro e sons DSP", category: "Colaboração", tagline: "Entre em reuniões com 1 clique e use o timer de foco"),
+        FlagshipCatalog.inputID: .init(name: "Entrada e Ponteiro", subtitle: "Idioma do teclado por app/URL, indicador no cursor e rolagem com inércia", category: "Entrada", tagline: "Troca automática de teclado por app e rolagem precisa"),
+        FlagshipCatalog.devportsID: .init(name: "Portas e Docker", subtitle: "Portas via libproc, contexto Git, Docker/OrbStack e serviços Brew", category: "Desenvolvimento", tagline: "Gerencie portas locais e contêineres Docker"),
+        FlagshipCatalog.autoFolderID: .init(name: "Pastas Automáticas", subtitle: "Organização via FSEvents, renomeação em lote com regex e desfazer em 1 clique", category: "Produtividade", tagline: "Organize pastas e renomeie arquivos em lote"),
+        FlagshipCatalog.expanderID: .init(name: "Expansor de Texto", subtitle: "Expansão instantânea, macros dinâmicas e compatibilidade com Espanso YAML", category: "Produtividade", tagline: "Transforme atalhos curtos em textos completos"),
+        FlagshipCatalog.soulverID: .init(name: "Notas de Cálculo", subtitle: "Matemática em linguagem natural, variáveis, unidades, câmbio e datas", category: "Produtividade", tagline: "Cálculos em linguagem natural, unidades e câmbio"),
+        FlagshipCatalog.presenterID: .init(name: "Estúdio de Apresentação", subtitle: "Escurecimento do fundo, HUD de atalhos e desenho na tela", category: "Mídia", tagline: "Reduza distrações, mostre atalhos e desenhe na tela"),
+        FlagshipCatalog.wellnessID: .init(name: "Estúdio de Bem-estar", subtitle: "Espelho instantâneo na webcam, pausas 20-20-20 e som de teclado mecânico", category: "Colaboração", tagline: "Espelho rápido, pausas visuais e sons de teclado"),
+        FlagshipCatalog.timeTrackID: .init(name: "Controle de Tempo", subtitle: "Registro 100% local, corte de inatividade, pontuação de foco e CSV", category: "Produtividade", tagline: "Registro automático privado e pontuação de foco"),
+        FlagshipCatalog.netGuardID: .init(name: "NetGuard Pro", subtitle: "Conexões de saída, auditoria de assinaturas na inicialização e SNR do Wi-Fi", category: "Segurança", tagline: "Monitore conexões, itens de inicialização e Wi-Fi"),
+        FlagshipCatalog.linkRouterID: .init(name: "Roteador de Links", subtitle: "Abre links conforme o domínio e remove mais de 30 rastreadores", category: "Produtividade", tagline: "Escolha o navegador por domínio e limpe URLs"),
+        FlagshipCatalog.pdfStudioID: .init(name: "PDF Studio Pro", subtitle: "Una, divida, comprima por DPI e proteja com AES no próprio Mac", category: "Mídia", tagline: "Una, divida, comprima e proteja PDFs localmente"),
+        FlagshipCatalog.mediaConvID: .init(name: "Mídia e Arquivos", subtitle: "Conversão de imagem/MP4, remoção de EXIF, ZIP limpo e ajustes do Mac", category: "Mídia", tagline: "Converta mídias, crie ZIPs limpos e ajuste o Mac"),
+        FlagshipCatalog.popActionsID: .init(name: "Ações Pop", subtitle: "Barra flutuante na seleção de texto, cálculo rápido, limpeza de URL e TTS", category: "Produtividade", tagline: "Barra de ações em qualquer texto selecionado"),
+        FlagshipCatalog.voiceNoteID: .init(name: "Voz e Legendas", subtitle: "Ditado offline, transcrição de áudio e exportação SRT/VTT", category: "Mídia", tagline: "Ditado no próprio Mac e legendas SRT/VTT"),
+        FlagshipCatalog.dialogJumpID: .init(name: "Salto em Diálogos", subtitle: "Favoritos ⌘1-⌘9 em Abrir/Salvar e salto para o Finder", category: "Produtividade", tagline: "Acesse pastas favoritas ao abrir e salvar arquivos")
     ]
 }
