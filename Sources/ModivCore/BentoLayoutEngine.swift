@@ -46,6 +46,7 @@ public enum DashboardWidgetKind: String, Codable, CaseIterable, Identifiable, Se
             case .es: return "Pulso del Mac"
             case .de: return "System-Puls"
             case .fr: return "Pouls du Mac"
+            case .it: return "Attività del Mac"
             }
         case .powerArc: return L10n.t("home.power", lang: lang)
         case .controlPad:
@@ -58,6 +59,7 @@ public enum DashboardWidgetKind: String, Codable, CaseIterable, Identifiable, Se
             case .es: return "Controles"
             case .de: return "Steuerung"
             case .fr: return "Contrôles"
+            case .it: return "Controlli"
             }
         case .clipboardPeek: return L10n.t("home.clipboard", lang: lang)
         case .storageDonut: return L10n.t("home.storage", lang: lang)
@@ -72,6 +74,7 @@ public enum DashboardWidgetKind: String, Codable, CaseIterable, Identifiable, Se
             case .es: return "Audio"
             case .de: return "Audio"
             case .fr: return "Audio"
+            case .it: return "Audio"
             }
         case .windowSnap: return L10n.t("home.window_snap", lang: lang)
         case .meetingFocus: return L10n.t("home.focus", lang: lang)
@@ -85,6 +88,7 @@ public enum DashboardWidgetKind: String, Codable, CaseIterable, Identifiable, Se
             case .es: return "Dock"
             case .de: return "Studio-Dock"
             case .fr: return "Dock Studio"
+            case .it: return "Dock Studio"
             }
         }
     }
@@ -210,6 +214,7 @@ public enum BentoLayoutPreset: String, CaseIterable, Identifiable, Sendable {
             case .es: return "Equilibrado"
             case .de: return "Ausgewogen"
             case .fr: return "Équilibré"
+            case .it: return "Bilanciato"
             }
         case .developer:
             switch lang {
@@ -221,6 +226,7 @@ public enum BentoLayoutPreset: String, CaseIterable, Identifiable, Sendable {
             case .es: return "Desarrollador"
             case .de: return "Entwickler"
             case .fr: return "Développeur"
+            case .it: return "Sviluppatore"
             }
         case .minimal:
             switch lang {
@@ -232,6 +238,7 @@ public enum BentoLayoutPreset: String, CaseIterable, Identifiable, Sendable {
             case .es: return "Minimalista"
             case .de: return "Minimal"
             case .fr: return "Minimaliste"
+            case .it: return "Minimalista"
             }
         case .studioAll:
             switch lang {
@@ -243,6 +250,7 @@ public enum BentoLayoutPreset: String, CaseIterable, Identifiable, Sendable {
             case .es: return "Todo en uno"
             case .de: return "Komplett"
             case .fr: return "Tout-en-un"
+            case .it: return "Tutto in uno"
             }
         }
     }

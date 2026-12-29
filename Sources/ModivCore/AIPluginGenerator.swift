@@ -53,6 +53,15 @@ public final class AIPluginGenerator: @unchecked Sendable {
         switch lang {
         case .ko:
             return inspirationPrompts
+        case .it:
+            return [
+                "Crea un contatore in tempo reale di caratteri, parole e byte UTF-8",
+                "Crea un generatore sicuro di password casuali",
+                "Crea un convertitore di valute e unità per KRW, USD e JPY",
+                "Crea un tester di espressioni regolari in tempo reale",
+                "Crea un riferimento rapido ai codici di stato HTTP",
+                "Crea una calcolatrice di espressioni compatta"
+            ]
         default:
             return [
                 "Build a real-time character, word & UTF-8 byte counter",

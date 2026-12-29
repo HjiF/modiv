@@ -1,6 +1,6 @@
 import Foundation
 
-/// 앱이 네이티브로 지원하는 8개 글로벌 표시 언어.
+/// 앱이 네이티브로 지원하는 9개 글로벌 표시 언어.
 public enum ResolvedLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
     case ko
     case en
@@ -10,6 +10,7 @@ public enum ResolvedLanguage: String, Codable, Sendable, CaseIterable, Identifia
     case es
     case de
     case fr
+    case it
 
     public var id: String { rawValue }
 
@@ -23,6 +24,7 @@ public enum ResolvedLanguage: String, Codable, Sendable, CaseIterable, Identifia
         case .es: return "ES"
         case .de: return "DE"
         case .fr: return "FR"
+        case .it: return "IT"
         }
     }
 
@@ -36,6 +38,7 @@ public enum ResolvedLanguage: String, Codable, Sendable, CaseIterable, Identifia
         case .es: return "Español"
         case .de: return "Deutsch"
         case .fr: return "Français"
+        case .it: return "Italiano"
         }
     }
 
@@ -52,11 +55,12 @@ public enum AppLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
     case es
     case de
     case fr
+    case it
 
     public var id: String { rawValue }
 
     public static var selectableExplicit: [AppLanguage] {
-        [.ko, .en, .ja, .zhHans, .zhHant, .es, .de, .fr]
+        [.ko, .en, .ja, .zhHans, .zhHant, .es, .de, .fr, .it]
     }
 
     public func resolved(preferredLanguages: [String] = Locale.preferredLanguages) -> ResolvedLanguage {
@@ -69,6 +73,7 @@ public enum AppLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
         case .es: return .es
         case .de: return .de
         case .fr: return .fr
+        case .it: return .it
         case .system:
             for raw in preferredLanguages {
                 let lower = raw.lowercased()
@@ -81,6 +86,7 @@ public enum AppLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
                 if lower.hasPrefix("es") { return .es }
                 if lower.hasPrefix("de") { return .de }
                 if lower.hasPrefix("fr") { return .fr }
+                if lower.hasPrefix("it") { return .it }
                 if lower.hasPrefix("en") { return .en }
             }
             return .en
@@ -99,6 +105,7 @@ public enum AppLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
         case .es: return ResolvedLanguage.es.nativeName
         case .de: return ResolvedLanguage.de.nativeName
         case .fr: return ResolvedLanguage.fr.nativeName
+        case .it: return ResolvedLanguage.it.nativeName
         }
     }
 }
@@ -322,7 +329,7 @@ public enum L10n {
         "settings.theme_light": "라이트",
         "settings.theme_dark": "다크",
         "settings.language": "표시 언어",
-        "settings.language_sub": "8개 언어 즉시 전환",
+        "settings.language_sub": "9개 언어 즉시 전환",
         "settings.lang_system": "시스템",
         "settings.lang_system_auto": "시스템 자동",
         "settings.lang_ko": "한국어",
@@ -592,7 +599,7 @@ public enum L10n {
         "settings.theme_light": "Light",
         "settings.theme_dark": "Dark",
         "settings.language": "Language",
-        "settings.language_sub": "Instant 8-language switch",
+        "settings.language_sub": "Instant 9-language switch",
         "settings.lang_system": "System",
         "settings.lang_system_auto": "Auto (System)",
         "settings.lang_ko": "한국어",
@@ -666,6 +673,7 @@ public enum L10n {
         case .es: return L10nExtraTables.esTable
         case .de: return L10nExtraTables.deTable
         case .fr: return L10nExtraTables.frTable
+        case .it: return L10nExtraTables.itTable
         }
     }
 
@@ -691,6 +699,7 @@ public enum L10n {
         case .es: return "vs \(app)"
         case .de: return "vs \(app)"
         case .fr: return "vs \(app)"
+        case .it: return "vs \(app)"
         }
     }
 
