@@ -65,6 +65,6 @@
   <g transform="translate(816, 178)">
     <rect width="248" height="50" rx="14" fill="#FFFFFF" fill-opacity="0.05" stroke="url(#pillStroke)"/>
     <text x="18" y="22" fill="#F8FAFC" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="15" font-weight="700">Swift 5.10 + Rust</text>
-    <text x="18" y="39" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Apple Silicon &amp; Intel · 8 Languages</text>
+    <text x="18" y="39" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Apple Silicon &amp; Intel · 9 Languages</text>
   </g>
 </svg>

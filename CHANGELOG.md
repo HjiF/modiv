@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased] (`develop`)
 
+### Added
+- **Brazilian Portuguese (`pt-BR`) Localization**: Added full UI strings, metadata and store taglines for all 26 flagship modules, dashboard widget and preset titles, and automatic system language detection, bringing Modiv to 9 display languages.
+
 ---
 
 ## [1.0.1] - 2026-12-27

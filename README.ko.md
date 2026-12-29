@@ -17,7 +17,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-1D4ED8?style=for-the-badge)](Package.swift)
-[![Languages](https://img.shields.io/badge/다국어-8개국어_지원-334155?style=for-the-badge)](#다국어-지원-8개국어)
+[![Languages](https://img.shields.io/badge/다국어-9개국어_지원-334155?style=for-the-badge)](#다국어-지원-9개국어)
 [![Sponsors](https://img.shields.io/badge/후원-GitHub_Sponsors-DB2777?style=for-the-badge)](https://github.com/sponsors/ezBuilder)
 
 <br />
@@ -226,10 +226,10 @@ bash scripts/build.sh --developer-id "Developer ID Application: 이름 (TEAMID)"
 
 ---
 
-## 다국어 지원 (8개국어)
+## 다국어 지원 (9개국어)
 
-macOS 시스템 언어를 자동 감지하며, 타이틀바 또는 설정에서 **8개국어**로 즉시 전환할 수 있습니다:
-**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français**.
+macOS 시스템 언어를 자동 감지하며, 타이틀바 또는 설정에서 **9개국어**로 즉시 전환할 수 있습니다:
+**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français** · **Português (Brasil)**.
 
 ---
 
