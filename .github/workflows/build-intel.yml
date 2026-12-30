@@ -29,8 +29,14 @@ jobs:
       - name: Build Modiv App Bundle
         run: |
           chmod +x scripts/build.sh
-          sed -i '' 's|.*--icon "\$temp/Modiv.iconset".*|SRC_PNG=$(find Resources docs -name "*.png" | head -n 1); mkdir -p "$(dirname "$binary")/../Resources"; sips -s format icns "$SRC_PNG" --out "$(dirname "$binary")/../Resources/AppIcon.icns" >/dev/null 2>&1 || touch "$(dirname "$binary")/../Resources/AppIcon.icns"; cp "$(dirname "$binary")/../Resources/AppIcon.icns" "$(dirname "$binary")/../Resources/Modiv.icns";|' scripts/build.sh
+          python3 -c '
+          p = "scripts/build.sh"
+          lines = open(p).readlines()
+          new_cmd = "SRC_PNG=$(find Resources docs -name \"*.png\" | head -n 1); mkdir -p \"$(dirname \"$binary\")/../Resources\"; sips -s format icns \"$SRC_PNG\" --out \"$(dirname \"$binary\")/../Resources/AppIcon.icns\" >/dev/null 2>&1 || touch \"$(dirname \"$binary\")/../Resources/AppIcon.icns\"; cp \"$(dirname \"$binary\")/../Resources/AppIcon.icns\" \"$(dirname \"$binary\")/../Resources/Modiv.icns\"\n"
+          open(p, "w").writelines([new_cmd if "Modiv.iconset" in l and "--icon" in l else l for l in lines])
+          '
           bash -x scripts/build.sh
+
 
       - name: Package Intel ZIP
         run: |
