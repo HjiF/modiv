@@ -18,6 +18,7 @@ struct HomeLiveSnapshot {
     var diskTotalGB: Double = 1
     var batteryPercent: Int = 100
     var batteryCharging: Bool = false
+    var powerPluggedIn: Bool = true
     var hasBattery: Bool = false
     var wattageW: Double = 0
     var keepAwake: Bool = false
@@ -270,14 +271,16 @@ struct HomeBentoWidgetContent: View {
 
     // MARK: - 2. Power Arc (1x1 중앙 원형 링 / 2x1 수평 게이지+와트)
 
+    private var powerSource: PowerSourceState {
+        .resolve(hasBattery: live.hasBattery, isCharging: live.batteryCharging, isPluggedIn: live.powerPluggedIn)
+    }
+
     private var powerArcWidget: some View {
         let pct = Double(min(100, max(0, live.batteryPercent)))
         let ringColor: Color = live.batteryPercent <= 20 && live.hasBattery ? M.warn : M.ok
         let statusText = live.wattageW > 0.1
             ? String(format: "%.1f W", live.wattageW)
-            : (live.hasBattery
-                ? (live.batteryCharging ? appState.t("home.charging") : appState.t("home.on_battery"))
-                : appState.t("home.ac_direct"))
+            : appState.t(powerSource.localizationKey)
 
         return Button { onOpenStudio("modiv.power") } label: {
             Group {
@@ -312,7 +315,7 @@ struct HomeBentoWidgetContent: View {
                                 .lineLimit(1)
                             Text(live.keepAwake
                                  ? appState.t("home.keep_awake_on")
-                                 : (live.hasBattery ? (live.batteryCharging ? appState.t("home.charging") : appState.t("home.on_battery")) : appState.t("home.ac_direct")))
+                                 : appState.t(powerSource.localizationKey))
                                 .font(M.Fonts.caption)
                                 .foregroundStyle(live.keepAwake ? M.accent : M.sub)
                                 .lineLimit(1)
