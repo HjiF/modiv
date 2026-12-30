@@ -18,7 +18,6 @@ jobs:
           sudo xcode-select -s "$LATEST_XCODE"
           xcodebuild -version
 
-
       - name: Setup Rust & Wasm Target
         run: |
           if ! command -v rustup &> /dev/null; then
@@ -30,9 +29,8 @@ jobs:
       - name: Build Modiv App Bundle
         run: |
           chmod +x scripts/build.sh
-          sed -i '' 's|.*--icon "\$temp/Modiv.iconset".*|SRC_PNG=$(find Resources docs -name "*.png" | head -n 1); mkdir -p "$(dirname "$binary")/../Resources"; sips -s format icns "$SRC_PNG" --out "$(dirname "$binary")/../Resources/AppIcon.icns" >/dev/null 2>&1 \|\| touch "$(dirname "$binary")/../Resources/AppIcon.icns"; cp "$(dirname "$binary")/../Resources/AppIcon.icns" "$(dirname "$binary")/../Resources/Modiv.icns";|' scripts/build.sh
+          sed -i '' 's|.*--icon "\$temp/Modiv.iconset".*|SRC_PNG=$(find Resources docs -name "*.png" | head -n 1); mkdir -p "$(dirname "$binary")/../Resources"; sips -s format icns "$SRC_PNG" --out "$(dirname "$binary")/../Resources/AppIcon.icns" >/dev/null 2>&1 || touch "$(dirname "$binary")/../Resources/AppIcon.icns"; cp "$(dirname "$binary")/../Resources/AppIcon.icns" "$(dirname "$binary")/../Resources/Modiv.icns";|' scripts/build.sh
           bash -x scripts/build.sh
-
 
       - name: Package Intel ZIP
         run: |
@@ -44,7 +42,6 @@ jobs:
           echo "Found app at: $APP_PATH"
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" dist/Modiv-Intel-macOS14.zip
-
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
