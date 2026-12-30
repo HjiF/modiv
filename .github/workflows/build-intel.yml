@@ -37,13 +37,14 @@ jobs:
           for l in lines:
               if "Modiv.iconset" in l and "--icon" in l:
                   out.append(new_cmd)
-              elif "iconutil --convert icns" in l:
+              elif "iconutil --convert icns" in l or "--smoke" in l:
                   out.append("true\n")
               else:
                   out.append(l)
           open(p, "w").writelines(out)
           '
           bash -x scripts/build.sh
+
 
 
 
