@@ -30,7 +30,9 @@ jobs:
       - name: Build Modiv App Bundle
         run: |
           chmod +x scripts/build.sh
+          sed -i '' 's|.*--icon "\$temp/Modiv.iconset".*|iconutil -c icns "\$temp/Modiv.iconset" -o "\$APP_DIR/Contents/Resources/AppIcon.icns" \|\| true|' scripts/build.sh
           bash scripts/build.sh
+
 
       - name: Package Intel ZIP
         run: |
