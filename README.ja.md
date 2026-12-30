@@ -17,7 +17,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-1D4ED8?style=for-the-badge)](Package.swift)
-[![Languages](https://img.shields.io/badge/多言語対応-8言語-334155?style=for-the-badge)](#8言語ネイティブ対応)
+[![Languages](https://img.shields.io/badge/多言語対応-10言語-334155?style=for-the-badge)](#10言語ネイティブ対応)
 [![Sponsors](https://img.shields.io/badge/支援-GitHub_Sponsors-DB2777?style=for-the-badge)](https://github.com/sponsors/ezBuilder)
 
 <br />
@@ -47,7 +47,7 @@
 
 ## 30秒かんたんインストール (開発知識不要)
 
-1. **ダウンロード**: **[最新リリースページ](https://github.com/ezBuilder/modiv/releases/latest)** の **Assets** から **`Modiv-1.0.1-arm64.dmg`** をダウンロードしてください *(`Source code (zip)` や `.sha256` ではありません)*。
+1. **ダウンロード**: **[最新リリースページ](https://github.com/ezBuilder/modiv/releases/latest)** の **Assets** から **`Modiv-1.0.2-arm64.dmg`** をダウンロードしてください *(`Source code (zip)` や `.sha256` ではありません)*。
 2. **インストール**: ダウンロードした `.dmg` をダブルクリックし、**Modiv** を **アプリケーション (`Applications`)** フォルダへドラッグします。
 3. **起動**: アプリケーションから **Modiv** を開き、初回ガイドで必要な権限を許可すれば完了です。今後の更新はアプリ内の **設定 -> アップデート** から自動更新できます。
 
@@ -179,10 +179,10 @@
 
 ---
 
-## 8言語ネイティブ対応
+## 10言語ネイティブ対応
 
 macOS のシステム言語を自動検出し、タイトルバーまたは設定から即座に切替できます:
-**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français**
+**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français** · **Português (Brasil)** · **Italiano**
 
 ---
 
@@ -190,7 +190,7 @@ macOS のシステム言語を自動検出し、タイトルバーまたは設�
 
 ```bash
 # 署名済み DMG の SHA-256 検証
-shasum -a 256 -c Modiv-1.0.1-arm64.dmg.sha256
+shasum -a 256 -c Modiv-1.0.2-arm64.dmg.sha256
 
 # ソースからテスト & ビルド
 cargo test --manifest-path rust/Cargo.toml

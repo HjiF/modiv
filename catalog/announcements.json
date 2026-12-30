@@ -1,13 +1,27 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T20:51:00+09:00",
+  "updatedAt": "2026-12-30T09:30:00+09:00",
   "items": [
+    {
+      "id": "modiv-v1-0-2-release",
+      "publishedAt": "2026-12-30",
+      "version": "v1.0.2",
+      "severity": "release",
+      "pinned": true,
+      "titleKo": "Modiv v1.0.2 출시 — 이탈리아어·브라질 포르투갈어 추가, 전원 상태 표시 수정",
+      "titleEn": "Modiv v1.0.2 — Italian and Brazilian Portuguese, power status fix",
+      "bodyKo": "Modiv v1.0.2 업데이트가 배포되었습니다. 표시 언어가 10개로 늘었고, 독이나 충전기에 연결한 상태의 전원 표시 오류를 고쳤습니다.\n\n## 새로운 언어\n- 이탈리아어: UI 문자열, 26종 모듈 소개, 대시보드 위젯·프리셋 이름, AI Studio 예시 문구, 시스템 언어 자동 감지 (@m33ch 기여)\n- 브라질 포르투갈어: UI 문자열, 26종 모듈 소개, 대시보드 위젯·프리셋 이름, 시스템 언어 자동 감지 (@BirdRa1n 기여)\n\n## 수정\n- 전원이 연결되어 있지만 충전 중이 아닐 때(완충 또는 충전 제한) 대시보드가 '배터리 사용 중'으로 표시하던 문제를 고쳤습니다. 이제 충전 중, 전원 연결(충전 안 함), 배터리 사용을 구분합니다.\n- 이탈리아어에서 잘리던 사이드바 설정 버튼과 업데이트 카드 제목을 글자 크기를 줄여 표시합니다.\n\n## 업데이트\n- 설정의 업데이트에서 바로 설치할 수 있으며, Developer ID 서명 DMG와 SHA-256 검증을 거칩니다. 언어는 설정의 표시 언어에서 언제든 바꿀 수 있으며, 시스템 자동을 고르면 macOS 언어 설정을 따릅니다. 업데이트 후에도 전원 상태가 실제와 다르게 보이면, 사용 중인 Mac 모델과 연결한 독·충전기 이름, 설정의 [지원]에서 작성한 버그 신고를 함께 보내 주세요.",
+      "bodyEn": "Modiv v1.0.2 brings the app to 10 display languages and fixes the power status shown while connected to a dock or charger.\n\n## New languages\n- Italian: UI strings, all 26 module profiles, dashboard widget and preset titles, AI Studio prompts, and system language detection (thanks @m33ch)\n- Brazilian Portuguese: UI strings, all 26 module profiles, dashboard widget and preset titles, and system language detection (thanks @BirdRa1n)\n\n## Fixes\n- The dashboard no longer reports \"On Battery\" while the Mac is on external power but not charging (full or charge-limited). Charging, on AC power without charging, and on battery are now distinguished.\n- The Settings sidebar button and update card title shrink to fit instead of truncating in Italian.\n\n## Updating\n- Install from Settings, Updates. The DMG is Developer ID signed and verified with SHA-256. If the power status still looks wrong after updating, please send a bug report from Support with your Mac model and dock or charger.",
+      "actionLabelKo": "v1.0.2 릴리스 페이지 열기",
+      "actionLabelEn": "Open v1.0.2 Release",
+      "actionURL": "https://github.com/ezBuilder/modiv/releases/tag/v1.0.2"
+    },
     {
       "id": "modiv-v1-0-1-release",
       "publishedAt": "2026-12-27",
       "version": "v1.0.1",
       "severity": "release",
-      "pinned": true,
+      "pinned": false,
       "titleKo": "Modiv v1.0.1 출시 — MX 마우스 HID++ 종료 복원 · 디스플레이 자동 복원 · 지원 템플릿",
       "titleEn": "Modiv v1.0.1 — MX HID++ Release Undivert, Display Auto-Restore & Guided Support",
       "bodyKo": "커뮤니티 피드백과 실전 사용성 개선을 반영한 Modiv v1.0.1 업데이트가 배포되었습니다.\n\n## 주요 개선 사항\n- MX 마우스 프로 HID++ 2.0 종료 시 자동 복원: 모듈 종료·삭제 직전 HID 채널을 닫기 전에 divert된 버튼 4종(엄지 제스처·모드 전환·좌/우 틸트)과 엄지 휠·HiRes 휠을 하드웨어 기본 상태로 자동 복원해 마우스 전원을 껐다 켜지 않아도 즉시 정상 동작합니다.\n- 디스플레이 DDC 전원·절전 복귀 시 밝기·화질 자동 복원: 보조 모니터 전원 재투입·절전 복귀 시 실측 VCP 0x10을 확인해 저장된 밝기와 명암·색온도·RGB를 자동 복구하며, 12초 하드웨어 리셋 감시로 연결 유지 상태 초기화까지 잡아냅니다.\n- 윈도우 스튜디오 가장자리 드래그 머무름 딜레이(기본 240ms) 및 상단 5pt 보호·개별 토글·Esc 취소 지원.\n- [지원] 시트 유형별 가이드 템플릿 작성기: 신규 모듈 신청·기능 요청·버그 신고 시 기준 앱 이름·링크와 구조화 템플릿을 앱 안에서 바로 채워 GitHub에 원클릭 접수할 수 있습니다.\n\n## 품질 · 보안\n- 보안 감사 취약점 6건 수정 및 전체 단위·E2E 테스트 통과\n- Developer ID 서명 DMG 및 SHA-256 자동 업데이트 검증 지원",

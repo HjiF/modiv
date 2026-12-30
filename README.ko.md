@@ -17,7 +17,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-1D4ED8?style=for-the-badge)](Package.swift)
-[![Languages](https://img.shields.io/badge/다국어-8개국어_지원-334155?style=for-the-badge)](#다국어-지원-8개국어)
+[![Languages](https://img.shields.io/badge/다국어-10개국어_지원-334155?style=for-the-badge)](#다국어-지원-10개국어)
 [![Sponsors](https://img.shields.io/badge/후원-GitHub_Sponsors-DB2777?style=for-the-badge)](https://github.com/sponsors/ezBuilder)
 
 <br />
@@ -47,7 +47,7 @@
 
 ## 30초 초간단 설치 방법 (개발 지식 불필요)
 
-1. **다운로드**: **[최신 릴리스 페이지](https://github.com/ezBuilder/modiv/releases/latest)**로 이동해 아래 **Assets** 목록에서 **`Modiv-1.0.1-arm64.dmg`**를 클릭해 받으세요 *(주의: `Source code (zip)`이나 `.sha256` 파일이 아닙니다)*.
+1. **다운로드**: **[최신 릴리스 페이지](https://github.com/ezBuilder/modiv/releases/latest)**로 이동해 아래 **Assets** 목록에서 **`Modiv-1.0.2-arm64.dmg`**를 클릭해 받으세요 *(주의: `Source code (zip)`이나 `.sha256` 파일이 아닙니다)*.
 2. **설치**: 내려받은 `.dmg` 파일을 더블클릭한 뒤 **Modiv** 아이콘을 **응용 프로그램(`Applications`)** 폴더로 드래그하세요.
 3. **실행**: 응용 프로그램에서 **Modiv**를 실행하고 첫 화면 튜토리얼에서 필요한 권한만 켜면 끝입니다. 이후 새 버전은 앱 안의 **설정 -> 업데이트**에서 자동 업데이트됩니다.
 
@@ -208,7 +208,7 @@ flowchart LR
 [GitHub Releases](https://github.com/ezBuilder/modiv/releases/latest)에서 `Modiv-<version>-arm64.dmg`와 `.sha256` 파일을 내려받아 무결성을 확인한 뒤 `Modiv.app`을 `/Applications`에 넣습니다.
 
 ```bash
-shasum -a 256 -c Modiv-1.0.1-arm64.dmg.sha256
+shasum -a 256 -c Modiv-1.0.2-arm64.dmg.sha256
 ```
 
 ### 2. 소스에서 직접 빌드 및 검증
@@ -226,10 +226,10 @@ bash scripts/build.sh --developer-id "Developer ID Application: 이름 (TEAMID)"
 
 ---
 
-## 다국어 지원 (8개국어)
+## 다국어 지원 (10개국어)
 
-macOS 시스템 언어를 자동 감지하며, 타이틀바 또는 설정에서 **8개국어**로 즉시 전환할 수 있습니다:
-**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français**.
+macOS 시스템 언어를 자동 감지하며, 타이틀바 또는 설정에서 **10개국어**로 즉시 전환할 수 있습니다:
+**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français** · **Português (Brasil)** · **Italiano**.
 
 ---
 

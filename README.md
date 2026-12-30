@@ -17,7 +17,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-1D4ED8?style=for-the-badge)](Package.swift)
-[![Languages](https://img.shields.io/badge/i18n-8_Languages-334155?style=for-the-badge)](#internationalization-8-languages)
+[![Languages](https://img.shields.io/badge/i18n-10_Languages-334155?style=for-the-badge)](#internationalization-10-languages)
 [![Sponsors](https://img.shields.io/badge/Sponsor-GitHub_Sponsors-DB2777?style=for-the-badge)](https://github.com/sponsors/ezBuilder)
 
 <br />
@@ -47,7 +47,7 @@
 
 ## Quick Install (30 Seconds — No Coding Needed)
 
-1. **Download**: Open the **[Latest Releases Page](https://github.com/ezBuilder/modiv/releases/latest)** and click **`Modiv-1.0.1-arm64.dmg`** under **Assets** *(do not download `Source code (zip)` or `.sha256`)*.
+1. **Download**: Open the **[Latest Releases Page](https://github.com/ezBuilder/modiv/releases/latest)** and click **`Modiv-1.0.2-arm64.dmg`** under **Assets** *(do not download `Source code (zip)` or `.sha256`)*.
 2. **Install**: Double-click the downloaded `.dmg` file and drag **Modiv** into your **Applications** folder.
 3. **Launch**: Open **Modiv** from Applications and follow the built-in 1-click permission setup. Future updates install automatically inside **Settings -> Updates**.
 
@@ -208,7 +208,7 @@ flowchart LR
 Download `Modiv-<version>-arm64.dmg` and its `.sha256` checksum from [GitHub Releases](https://github.com/ezBuilder/modiv/releases/latest), verify integrity, and drag **Modiv.app** into `/Applications`:
 
 ```bash
-shasum -a 256 -c Modiv-1.0.1-arm64.dmg.sha256
+shasum -a 256 -c Modiv-1.0.2-arm64.dmg.sha256
 ```
 
 ### 2. Build from Source
@@ -228,10 +228,10 @@ bash scripts/build.sh --developer-id "Developer ID Application: Your Name (TEAMI
 
 ---
 
-## Internationalization (8 Languages)
+## Internationalization (10 Languages)
 
-Modiv detects macOS system language automatically and supports instant live switching across **8 languages** from the titlebar or Settings:
-**한국어 (Korean)** · **English** · **日本語 (Japanese)** · **简体中文 (Simplified Chinese)** · **繁體中文 (Traditional Chinese)** · **Español (Spanish)** · **Deutsch (German)** · **Français (French)**.
+Modiv detects macOS system language automatically and supports instant live switching across **10 languages** from the titlebar or Settings:
+**한국어 (Korean)** · **English** · **日本語 (Japanese)** · **简体中文 (Simplified Chinese)** · **繁體中文 (Traditional Chinese)** · **Español (Spanish)** · **Deutsch (German)** · **Français (French)** · **Português (Brazilian Portuguese)** · **Italiano (Italian)**.
 
 ---
 

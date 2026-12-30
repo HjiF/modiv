@@ -17,7 +17,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-1D4ED8?style=for-the-badge)](Package.swift)
-[![Languages](https://img.shields.io/badge/多语言-支持_8_种语言-334155?style=for-the-badge)](#原生支持-8-种语言)
+[![Languages](https://img.shields.io/badge/多语言-支持_10_种语言-334155?style=for-the-badge)](#原生支持-10-种语言)
 [![Sponsors](https://img.shields.io/badge/赞助-GitHub_Sponsors-DB2777?style=for-the-badge)](https://github.com/sponsors/ezBuilder)
 
 <br />
@@ -47,7 +47,7 @@
 
 ## 30 秒快速安装指南 (无需任何开发基础)
 
-1. **下载**: 打开 **[最新 Release 页面](https://github.com/ezBuilder/modiv/releases/latest)**，在下方 **Assets** 中点击下载 **`Modiv-1.0.1-arm64.dmg`** *(请勿下载 `Source code (zip)` 或 `.sha256`)*。
+1. **下载**: 打开 **[最新 Release 页面](https://github.com/ezBuilder/modiv/releases/latest)**，在下方 **Assets** 中点击下载 **`Modiv-1.0.2-arm64.dmg`** *(请勿下载 `Source code (zip)` 或 `.sha256`)*。
 2. **安装**: 双击 `.dmg` 安装包，将 **Modiv** 图标拖入 **应用程序 (`Applications`)** 文件夹。
 3. **启动**: 从应用程序打开 **Modiv**，按首次引导一键开启所需权限即可使用；后续版本可在 **设置 -> 更新** 中自动更新。
 
@@ -179,10 +179,10 @@
 
 ---
 
-## 原生支持 8 种语言
+## 原生支持 10 种语言
 
 自动跟随 macOS 系统语言，并可在标题栏或设置中即时切换：
-**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français**
+**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français** · **Português (Brasil)** · **Italiano**
 
 ---
 
@@ -190,7 +190,7 @@
 
 ```bash
 # 校验官方签名 DMG 的 SHA-256 摘要
-shasum -a 256 -c Modiv-1.0.1-arm64.dmg.sha256
+shasum -a 256 -c Modiv-1.0.2-arm64.dmg.sha256
 
 # 从源码测试与构建
 cargo test --manifest-path rust/Cargo.toml

@@ -650,6 +650,7 @@ struct HomeView: View {
             snap.hasBattery = pwr.hasBattery
             snap.batteryPercent = pwr.percentage
             snap.batteryCharging = pwr.isCharging
+            snap.powerPluggedIn = pwr.isPluggedIn
             snap.wattageW = pwr.wattageW
             snap.keepAwake = hub.power.isKeepAwakeActive()
             snap.desktopHidden = hub.system.isDesktopHidden()

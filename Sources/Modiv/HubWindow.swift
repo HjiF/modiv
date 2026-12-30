@@ -402,6 +402,7 @@ struct HubView: View {
                     .fontWeight(active ? .bold : .medium)
                     .foregroundStyle(active ? M.selectedInk : M.ink.opacity(0.86))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 if showDot {
                     Circle()
                         .fill(active ? M.selectedInk : M.accent)
