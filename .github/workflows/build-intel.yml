@@ -30,8 +30,9 @@ jobs:
       - name: Build Modiv App Bundle
         run: |
           chmod +x scripts/build.sh
-          sed -i '' 's|.*--icon "\$temp/Modiv.iconset".*|cp Resources/*.icns "$(dirname "$binary")/../Resources/" 2>/dev/null; true|' scripts/build.sh
-          bash scripts/build.sh
+          sed -i '' 's|.*--icon "\$temp/Modiv.iconset".*|SRC_PNG=$(find Resources docs -name "*.png" | head -n 1); mkdir -p "$(dirname "$binary")/../Resources"; sips -s format icns "$SRC_PNG" --out "$(dirname "$binary")/../Resources/AppIcon.icns" >/dev/null 2>&1 \|\| touch "$(dirname "$binary")/../Resources/AppIcon.icns"; cp "$(dirname "$binary")/../Resources/AppIcon.icns" "$(dirname "$binary")/../Resources/Modiv.icns";|' scripts/build.sh
+          bash -x scripts/build.sh
+
 
       - name: Package Intel ZIP
         run: |
