@@ -33,9 +33,18 @@ jobs:
           p = "scripts/build.sh"
           lines = open(p).readlines()
           new_cmd = "SRC_PNG=$(find Resources docs -name \"*.png\" | head -n 1); sips -s format icns \"$SRC_PNG\" --out \"$temp/Modiv.app/Contents/Resources/Modiv.icns\" >/dev/null 2>&1 || touch \"$temp/Modiv.app/Contents/Resources/Modiv.icns\"\n"
-          open(p, "w").writelines([new_cmd if "iconutil --convert icns" in l else l for l in lines])
+          out = []
+          for l in lines:
+              if "Modiv.iconset" in l and "--icon" in l:
+                  out.append(new_cmd)
+              elif "iconutil --convert icns" in l:
+                  out.append("true\n")
+              else:
+                  out.append(l)
+          open(p, "w").writelines(out)
           '
           bash -x scripts/build.sh
+
 
 
 
