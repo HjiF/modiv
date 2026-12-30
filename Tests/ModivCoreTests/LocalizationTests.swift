@@ -3,7 +3,7 @@ import XCTest
 @testable import ModivCore
 
 final class LocalizationTests: XCTestCase {
-    func testAllNineLanguagesHaveFullKeyParityAndNonEmptyValues() {
+    func testAllTenLanguagesHaveFullKeyParityAndNonEmptyValues() {
         let baseKeys = Set(L10n.enTable.keys)
         XCTAssertGreaterThan(baseKeys.count, 100)
 
@@ -20,7 +20,7 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
-    func testAll26FlagshipModulesHaveMetadataAndTaglinesInAll9Languages() {
+    func testAll26FlagshipModulesHaveMetadataAndTaglinesInAll10Languages() {
         XCTAssertEqual(FlagshipCatalog.all.count, 26)
         for lang in ResolvedLanguage.allCases {
             for manifest in FlagshipCatalog.all {
@@ -48,13 +48,26 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["fr-CA"]), .fr)
         XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["pt-BR"]), .ptBR)
         XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["pt-PT"]), .ptBR)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["it-IT"]), .it)
+        XCTAssertEqual(AppLanguage.it.resolved(), .it)
+        XCTAssertEqual(AppLanguage.ptBR.resolved(), .ptBR)
+        XCTAssertEqual(AppLanguage.selectableExplicit.count, 10)
+        XCTAssertEqual(ResolvedLanguage.allCases.count, 10)
         // Unsupported language gracefully falls back to English
-        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["it-IT"]), .en)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["nl-NL"]), .en)
         // Secondary preferred language picked if first is unsupported
-        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["it-IT", "ja-JP"]), .ja)
+        XCTAssertEqual(AppLanguage.system.resolved(preferredLanguages: ["nl-NL", "ja-JP"]), .ja)
     }
 
-    func testBentoWidgetsAndPresetsLocalizedInAll9Languages() {
+    func testItalianTranslationsCoverPrimaryInterfaceAndDashboard() {
+        XCTAssertEqual(L10n.t("tab.home", lang: .it), "Inizio")
+        XCTAssertEqual(L10n.t("settings.language_sub", lang: .it), "Passa subito tra 10 lingue")
+        XCTAssertEqual(L10n.localizedModuleMeta(id: FlagshipCatalog.mxMouseID, lang: .it).category, "Hardware")
+        XCTAssertEqual(DashboardWidgetKind.macPulse.title(lang: .it), "Attività del Mac")
+        XCTAssertEqual(BentoLayoutPreset.balanced.title(lang: .it), "Bilanciato")
+    }
+
+    func testBentoWidgetsAndPresetsLocalizedInAll10Languages() {
         for lang in ResolvedLanguage.allCases {
             for kind in DashboardWidgetKind.allCases {
                 XCTAssertFalse(kind.title(lang: lang).isEmpty)

@@ -17,7 +17,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-1D4ED8?style=for-the-badge)](Package.swift)
-[![Languages](https://img.shields.io/badge/i18n-9_Languages-334155?style=for-the-badge)](#internationalization-9-languages)
+[![Languages](https://img.shields.io/badge/i18n-10_Languages-334155?style=for-the-badge)](#internationalization-10-languages)
 [![Sponsors](https://img.shields.io/badge/Sponsor-GitHub_Sponsors-DB2777?style=for-the-badge)](https://github.com/sponsors/ezBuilder)
 
 <br />
@@ -228,10 +228,10 @@ bash scripts/build.sh --developer-id "Developer ID Application: Your Name (TEAMI
 
 ---
 
-## Internationalization (9 Languages)
+## Internationalization (10 Languages)
 
-Modiv detects macOS system language automatically and supports instant live switching across **9 languages** from the titlebar or Settings:
-**한국어 (Korean)** · **English** · **日本語 (Japanese)** · **简体中文 (Simplified Chinese)** · **繁體中文 (Traditional Chinese)** · **Español (Spanish)** · **Deutsch (German)** · **Français (French)** · **Português (Brazilian Portuguese)**.
+Modiv detects macOS system language automatically and supports instant live switching across **10 languages** from the titlebar or Settings:
+**한국어 (Korean)** · **English** · **日本語 (Japanese)** · **简体中文 (Simplified Chinese)** · **繁體中文 (Traditional Chinese)** · **Español (Spanish)** · **Deutsch (German)** · **Français (French)** · **Português (Brazilian Portuguese)** · **Italiano (Italian)**.
 
 ---
 

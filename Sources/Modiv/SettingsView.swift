@@ -47,7 +47,7 @@ struct SettingsView: View {
                             : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                         spacing: 12
                     ) {
-                        // 9개국어 표시 언어 선택 카드
+                        // 10개국어 표시 언어 선택 카드
                         HStack(spacing: 12) {
                             iconBadge("globe", tint: M.categoryTint("입력"))
                             VStack(alignment: .leading, spacing: 2) {

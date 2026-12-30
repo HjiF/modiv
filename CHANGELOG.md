@@ -9,7 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased] (`develop`)
 
 ### Added
-- **Brazilian Portuguese (`pt-BR`) Localization**: Added full UI strings, metadata and store taglines for all 26 flagship modules, dashboard widget and preset titles, and automatic system language detection, bringing Modiv to 9 display languages.
+- **Brazilian Portuguese (`pt-BR`) Localization**: Added full UI strings, metadata and store taglines for all 26 flagship modules, dashboard widget and preset titles, and automatic system language detection, bringing Modiv to 9 display languages (#4, thanks @BirdRa1n).
+- **Italian (`it`) Localization**: Added UI strings, metadata and store taglines for all 26 flagship modules, dashboard widget and preset titles, AI Studio inspiration prompts, and automatic system language detection, bringing Modiv to 10 display languages (#1, thanks @m33ch).
 
 ---
 

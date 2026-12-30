@@ -13,7 +13,7 @@ Modiv maintains **two long-lived branches**: `develop` and `main`.
 
 1. **Report Bugs**: Use the [Bug Report form](https://github.com/ezBuilder/modiv/issues/new?template=bug-report.yml) (or click the feedback icon inside any module in Modiv to auto-fill system details).
 2. **Request New Store Modules**: Use the [New Module Request form](https://github.com/ezBuilder/modiv/issues/new?template=module-request.yml) and upvote existing requests with reactions.
-3. **Translations & UI Polish**: Help expand or refine localization across the 9 supported languages (target `develop`).
+3. **Translations & UI Polish**: Help expand or refine localization across the 10 supported languages (target `develop`).
 4. **Pull Requests**: Bug fixes, native broker improvements, hardware profiles, and performance optimizations are always welcome against `develop`.
 
 ## Architecture & Quality Standards

@@ -17,7 +17,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-1D4ED8?style=for-the-badge)](Package.swift)
-[![Languages](https://img.shields.io/badge/多言語対応-9言語-334155?style=for-the-badge)](#9言語ネイティブ対応)
+[![Languages](https://img.shields.io/badge/多言語対応-10言語-334155?style=for-the-badge)](#10言語ネイティブ対応)
 [![Sponsors](https://img.shields.io/badge/支援-GitHub_Sponsors-DB2777?style=for-the-badge)](https://github.com/sponsors/ezBuilder)
 
 <br />
@@ -179,10 +179,10 @@
 
 ---
 
-## 9言語ネイティブ対応
+## 10言語ネイティブ対応
 
 macOS のシステム言語を自動検出し、タイトルバーまたは設定から即座に切替できます:
-**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français** · **Português (Brasil)**
+**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français** · **Português (Brasil)** · **Italiano**
 
 ---
 

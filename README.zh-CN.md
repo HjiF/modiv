@@ -17,7 +17,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-14.0%2B_Apple_Silicon_%2F_Intel-0F172A?style=for-the-badge)](https://github.com/ezBuilder/modiv/releases)
 [![Swift & Rust](https://img.shields.io/badge/Swift_5.10_+_Rust-1D4ED8?style=for-the-badge)](Package.swift)
-[![Languages](https://img.shields.io/badge/多语言-支持_9_种语言-334155?style=for-the-badge)](#原生支持-9-种语言)
+[![Languages](https://img.shields.io/badge/多语言-支持_10_种语言-334155?style=for-the-badge)](#原生支持-10-种语言)
 [![Sponsors](https://img.shields.io/badge/赞助-GitHub_Sponsors-DB2777?style=for-the-badge)](https://github.com/sponsors/ezBuilder)
 
 <br />
@@ -179,10 +179,10 @@
 
 ---
 
-## 原生支持 9 种语言
+## 原生支持 10 种语言
 
 自动跟随 macOS 系统语言，并可在标题栏或设置中即时切换：
-**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français** · **Português (Brasil)**
+**한국어** · **English** · **日本語** · **简体中文** · **繁體中文** · **Español** · **Deutsch** · **Français** · **Português (Brasil)** · **Italiano**
 
 ---
 
