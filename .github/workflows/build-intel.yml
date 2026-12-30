@@ -30,13 +30,12 @@ jobs:
       - name: Build Modiv App Bundle
         run: |
           chmod +x scripts/build.sh
-          sed -i '' 's|.*--icon "\$temp/Modiv.iconset".*|iconutil -c icns "\$temp/Modiv.iconset" -o "\$APP_DIR/Contents/Resources/AppIcon.icns" \|\| true|' scripts/build.sh
+          sed -i '' 's|.*--icon "\$temp/Modiv.iconset".*|iconutil -c icns "\$temp/Modiv.iconset" -o "\$(dirname "\$binary")/../Resources/AppIcon.icns" \|\| true|' scripts/build.sh
           bash scripts/build.sh
-
 
       - name: Package Intel ZIP
         run: |
-          APP_PATH=$(find . -maxdepth 4 -name "Modiv.app" -type d | head -n 1)
+          APP_PATH=$(find . -name "Modiv.app" -type d | head -n 1)
           if [ -z "$APP_PATH" ]; then
             echo "Modiv.app not found!"
             exit 1
@@ -44,6 +43,7 @@ jobs:
           echo "Found app at: $APP_PATH"
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" dist/Modiv-Intel-macOS14.zip
+
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
