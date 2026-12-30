@@ -590,6 +590,7 @@ struct SettingsView: View {
                 .font(M.Fonts.label)
                 .foregroundStyle(M.sub)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Spacer(minLength: 4)
             trailing()
         }
