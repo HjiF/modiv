@@ -47,7 +47,7 @@
 
 ## Quick Install (30 Seconds — No Coding Needed)
 
-1. **Download**: Open the **[Latest Releases Page](https://github.com/ezBuilder/modiv/releases/latest)** and click **`Modiv-1.0.1-arm64.dmg`** under **Assets** *(do not download `Source code (zip)` or `.sha256`)*.
+1. **Download**: Open the **[Latest Releases Page](https://github.com/ezBuilder/modiv/releases/latest)** and click **`Modiv-1.0.2-arm64.dmg`** under **Assets** *(do not download `Source code (zip)` or `.sha256`)*.
 2. **Install**: Double-click the downloaded `.dmg` file and drag **Modiv** into your **Applications** folder.
 3. **Launch**: Open **Modiv** from Applications and follow the built-in 1-click permission setup. Future updates install automatically inside **Settings -> Updates**.
 
@@ -208,7 +208,7 @@ flowchart LR
 Download `Modiv-<version>-arm64.dmg` and its `.sha256` checksum from [GitHub Releases](https://github.com/ezBuilder/modiv/releases/latest), verify integrity, and drag **Modiv.app** into `/Applications`:
 
 ```bash
-shasum -a 256 -c Modiv-1.0.1-arm64.dmg.sha256
+shasum -a 256 -c Modiv-1.0.2-arm64.dmg.sha256
 ```
 
 ### 2. Build from Source

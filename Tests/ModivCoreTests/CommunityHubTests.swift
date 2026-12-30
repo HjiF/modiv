@@ -134,7 +134,7 @@ final class CommunityHubTests: XCTestCase {
         let data = try Data(contentsOf: catalogURL)
         let feed = try JSONDecoder().decode(ModivAnnouncementFeed.self, from: data)
         XCTAssertGreaterThanOrEqual(feed.items.count, 20)
-        XCTAssertEqual(feed.items[0].version, "v1.0.1")
+        XCTAssertEqual(feed.items[0].version, "v1.0.2")
         XCTAssertTrue(feed.items[0].bodyKo.contains("## "))
         XCTAssertGreaterThan(feed.items[0].bodyKo.count, 600)
 

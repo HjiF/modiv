@@ -47,7 +47,7 @@
 
 ## 30 秒快速安装指南 (无需任何开发基础)
 
-1. **下载**: 打开 **[最新 Release 页面](https://github.com/ezBuilder/modiv/releases/latest)**，在下方 **Assets** 中点击下载 **`Modiv-1.0.1-arm64.dmg`** *(请勿下载 `Source code (zip)` 或 `.sha256`)*。
+1. **下载**: 打开 **[最新 Release 页面](https://github.com/ezBuilder/modiv/releases/latest)**，在下方 **Assets** 中点击下载 **`Modiv-1.0.2-arm64.dmg`** *(请勿下载 `Source code (zip)` 或 `.sha256`)*。
 2. **安装**: 双击 `.dmg` 安装包，将 **Modiv** 图标拖入 **应用程序 (`Applications`)** 文件夹。
 3. **启动**: 从应用程序打开 **Modiv**，按首次引导一键开启所需权限即可使用；后续版本可在 **设置 -> 更新** 中自动更新。
 
@@ -190,7 +190,7 @@
 
 ```bash
 # 校验官方签名 DMG 的 SHA-256 摘要
-shasum -a 256 -c Modiv-1.0.1-arm64.dmg.sha256
+shasum -a 256 -c Modiv-1.0.2-arm64.dmg.sha256
 
 # 从源码测试与构建
 cargo test --manifest-path rust/Cargo.toml

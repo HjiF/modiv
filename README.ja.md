@@ -47,7 +47,7 @@
 
 ## 30秒かんたんインストール (開発知識不要)
 
-1. **ダウンロード**: **[最新リリースページ](https://github.com/ezBuilder/modiv/releases/latest)** の **Assets** から **`Modiv-1.0.1-arm64.dmg`** をダウンロードしてください *(`Source code (zip)` や `.sha256` ではありません)*。
+1. **ダウンロード**: **[最新リリースページ](https://github.com/ezBuilder/modiv/releases/latest)** の **Assets** から **`Modiv-1.0.2-arm64.dmg`** をダウンロードしてください *(`Source code (zip)` や `.sha256` ではありません)*。
 2. **インストール**: ダウンロードした `.dmg` をダブルクリックし、**Modiv** を **アプリケーション (`Applications`)** フォルダへドラッグします。
 3. **起動**: アプリケーションから **Modiv** を開き、初回ガイドで必要な権限を許可すれば完了です。今後の更新はアプリ内の **設定 -> アップデート** から自動更新できます。
 
@@ -190,7 +190,7 @@ macOS のシステム言語を自動検出し、タイトルバーまたは設�
 
 ```bash
 # 署名済み DMG の SHA-256 検証
-shasum -a 256 -c Modiv-1.0.1-arm64.dmg.sha256
+shasum -a 256 -c Modiv-1.0.2-arm64.dmg.sha256
 
 # ソースからテスト & ビルド
 cargo test --manifest-path rust/Cargo.toml
